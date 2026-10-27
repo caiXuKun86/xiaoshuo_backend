@@ -48,6 +48,10 @@ public class CommentRepliesPageRespDTO implements Serializable {
      */
     private Long rootId;
 
+    /**
+     * 被回复的目标评论 ID (直接回复根评论即等于 root_id，多层回复即等于被回复的那条子评论 ID)
+     */
+    private Long parentId;
 
     /**
      * 被回复人的用户 ID (0 表示直接发表)

@@ -26,7 +26,7 @@ public class RechargeSkuServiceImpl extends ServiceImpl<RechargeSkuMapper, Recha
     @Override
     public SkuListQueryRespDTO querySkuList() {
         List<RechargeSku> list = this.lambdaQuery()
-                .eq(RechargeSku::getStatus, SkuStatusEnum.OFF_SALE)
+                .eq(RechargeSku::getStatus, SkuStatusEnum.ON_SALE.getCode())
                 .orderByAsc(RechargeSku::getSort)
                 .list();
         Map<Integer, List<RechargeSku>> collect = list.stream()
@@ -36,15 +36,29 @@ public class RechargeSkuServiceImpl extends ServiceImpl<RechargeSkuMapper, Recha
                         Collectors.toList()
                 ));
         SkuListQueryRespDTO dto = new SkuListQueryRespDTO();
-        List<RechargeSku> PointSkus = collect.get(SkuTypeEnum.POINT_PKG.getCode());
-        dto.setPointPackages(PointSkus.stream().map(pointSku ->
-                BeanUtil.copyProperties(pointSku, SkuListQueryRespDTO.PointDTO.class)
-        ).toList());
+        List<RechargeSku> pointSkus = collect.get(SkuTypeEnum.POINT_PKG.getCode());
+        if (pointSkus != null) {
+            dto.setPointPackages(pointSkus.stream().map(pointSku -> {
+                SkuListQueryRespDTO.PointDTO pointDTO = BeanUtil.copyProperties(pointSku, SkuListQueryRespDTO.PointDTO.class);
+                pointDTO.setId(pointSku.getId());
+                pointDTO.setSkuId(pointSku.getId());
+                return pointDTO;
+            }).toList());
+        } else {
+            dto.setPointPackages(List.of());
+        }
 
-        List<RechargeSku> VipSkus = collect.get(SkuTypeEnum.VIP_CARD.getCode());
-        dto.setVipPackages(VipSkus.stream().map(vipSku ->
-                BeanUtil.copyProperties(vipSku, SkuListQueryRespDTO.VipDTO.class)
-        ).toList());
+        List<RechargeSku> vipSkus = collect.get(SkuTypeEnum.VIP_CARD.getCode());
+        if (vipSkus != null) {
+            dto.setVipPackages(vipSkus.stream().map(vipSku -> {
+                SkuListQueryRespDTO.VipDTO vipDTO = BeanUtil.copyProperties(vipSku, SkuListQueryRespDTO.VipDTO.class);
+                vipDTO.setId(vipSku.getId());
+                vipDTO.setSkuId(vipSku.getId());
+                return vipDTO;
+            }).toList());
+        } else {
+            dto.setVipPackages(List.of());
+        }
         return dto;
 
     }

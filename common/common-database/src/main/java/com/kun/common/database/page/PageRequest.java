@@ -46,6 +46,16 @@ public class PageRequest implements Serializable {
         return this.pageNum;
     }
 
+    public void setPage(Integer page) {
+        if (page != null && page > 0) {
+            this.pageNum = page;
+        }
+    }
+
+    public Integer getPage() {
+        return getPageNum();
+    }
+
     public Integer getPageSize() {
         if (this.pageSize == null || this.pageSize < 1) {
             return DEFAULT_PAGE_SIZE;

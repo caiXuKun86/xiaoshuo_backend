@@ -5,12 +5,13 @@ import com.kun.common.database.page.PageResult;
 import com.kun.service.book.dto.req.BookInfoPageReqDTO;
 import com.kun.service.book.dto.resp.BookInfoDetailRespDTO;
 import com.kun.service.book.dto.resp.BookInfoPageRespDTO;
+import com.kun.service.book.dto.resp.ChapterListRespDTO;
+import com.kun.service.book.service.BookChapterService;
 import com.kun.service.book.service.BookInfoService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/book")
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class BookInfoController {
 
     private final BookInfoService bookInfoService;
+    private final BookChapterService bookChapterService;
 
     @GetMapping("/filter")
     public Result<PageResult<BookInfoPageRespDTO>> queryBookInfoPage(BookInfoPageReqDTO bookInfoPageReqDTO) {
@@ -31,7 +33,11 @@ public class BookInfoController {
         return Result.success(bookDetailQueryRespDTO);
     }
 
-
-
-
+    @GetMapping("/{bookId}/catalog")
+    public Result<List<ChapterListRespDTO>> queryBookCatalog(
+            @PathVariable("bookId") Long bookId,
+            @RequestParam(name = "sortOrder", required = false, defaultValue = "ASC") String sortOrder) {
+        List<ChapterListRespDTO> bookCatalogQueryRespDTO = bookChapterService.queryBookChapterList(bookId, sortOrder);
+        return Result.success(bookCatalogQueryRespDTO);
+    }
 }

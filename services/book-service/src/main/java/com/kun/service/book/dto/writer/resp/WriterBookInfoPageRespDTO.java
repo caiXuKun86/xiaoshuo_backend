@@ -17,7 +17,7 @@ import java.util.List;
 public class WriterBookInfoPageRespDTO implements Serializable {
 
     /**
-     * 分类主键 ID
+     * 作品主键 ID
      */
     private Long id;
 
@@ -30,6 +30,16 @@ public class WriterBookInfoPageRespDTO implements Serializable {
      * 作者笔名
      */
     private String authorName;
+
+    /**
+     * 频道 ID
+     */
+    private Long channelId;
+
+    /**
+     * 分类 ID
+     */
+    private Long categoryId;
 
     /**
      * 分类名称
@@ -61,7 +71,6 @@ public class WriterBookInfoPageRespDTO implements Serializable {
      */
     private Integer bookStatus;
 
-
     /**
      * 综合评分 (如 9.6 分)
      */
@@ -76,10 +85,10 @@ public class WriterBookInfoPageRespDTO implements Serializable {
      * 最新章节发布时间
      */
     private Date latestChapterTime;
+
     /**
      * 状态
      */
     private Integer status;
-
 
 }

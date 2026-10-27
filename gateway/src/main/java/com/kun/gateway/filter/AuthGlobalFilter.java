@@ -34,10 +34,11 @@ import java.util.List;
 
 /**
  * 网关全局统一安全认证过滤器
- * 1. 清洗客户端可能伪造的 X-User-Id / X-User-Role 请求头
+ * 1. 清洗客户端可能伪造的 X-User-Id / X-User-Role / X-Client-Type 请求头
  * 2. 校验免登录白名单
  * 3. 校验并解析 JWT Token
- * 4. 向下游微服务请求头中透传 X-User-Id, X-User-Role, X-Client-Ip
+ * 4. 向下游微服务请求头中透传 X-User-Id, X-User-Role, X-Client-Type, X-Client-Ip
+ * 5. 基于 Redis 实现同端互踢、异端共存的多端 Token 会话隔离机制
  */
 @Slf4j
 @Component
@@ -47,7 +48,6 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
     private final GatewaySecurityProperties gatewaySecurityProperties;
     private final ReactiveStringRedisTemplate reactiveStringRedisTemplate;
     private final AntPathMatcher antPathMatcher = new AntPathMatcher();
-    private static final String USER_TOKEN_PREFIX = "user:token:";
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
@@ -59,6 +59,7 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
         mutateBuilder.headers(headers -> {
             headers.remove(SecurityConstants.HEADER_USER_ID);
             headers.remove(SecurityConstants.HEADER_USER_ROLE);
+            headers.remove(SecurityConstants.HEADER_CLIENT_TYPE);
         });
 
         // 2. 注入客户端真实 IP (X-Client-Ip)
@@ -104,21 +105,34 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
             return writeErrorResponse(exchange, ResultCode.TOKEN_INVALID);
         }
 
-
         String userId = claims.getSubject();
         String role = claims.get("role", String.class);
+        String clientType = claims.get("clientType", String.class);
+        if (StrUtil.isBlank(clientType)) {
+            clientType = SecurityConstants.DEFAULT_CLIENT_TYPE;
+        }
+
         String finalToken = token;
+        String finalClientType = clientType;
 
-        //第二重校验,以防用户注销或顶号
+        // 第二重校验：多端隔离会话检查 (防用户注销或同端顶号)
+        // 目标 Key 格式: user:token:{clientType}:{userId}
+        String multiClientRedisKey = String.format(SecurityConstants.REDIS_USER_TOKEN_KEY_FORMAT, clientType, userId);
 
-        String redisKey = USER_TOKEN_PREFIX + userId;
-
-
-        return reactiveStringRedisTemplate.opsForValue().get(redisKey)
+        return reactiveStringRedisTemplate.opsForValue().get(multiClientRedisKey)
+                .defaultIfEmpty("")
                 .flatMap(cachedToken -> {
-                    // 比对客户端传来的 Token 与 Redis 中存储的是否一致
+                    if (StrUtil.isBlank(cachedToken)) {
+                        // Redis 中查不到此 Key：说明用户已调用 logout 退出登录，或者 Redis Key 已过期
+                        log.warn("Redis 中未查询到有效 Token (可能已主动注销或过期), userId: {}, clientType: {}", userId, finalClientType);
+                        if (isWhitelisted) {
+                            return chain.filter(exchange.mutate().request(mutateBuilder.build()).build());
+                        }
+                        return writeErrorResponse(exchange, ResultCode.ACCESS_TOKEN_EXPIRED);
+                    }
+                    // 比对客户端传来的 Token 与 Redis 中存储的是否一致（同端单点互踢）
                     if (!StrUtil.equals(finalToken, cachedToken)) {
-                        log.warn("Token 与 Redis 记录不一致 (可能在其他设备登录被顶号), userId: {}", userId);
+                        log.warn("Token 与 Redis 记录不一致 (可能在同端其他设备登录被顶号), userId: {}, clientType: {}", userId, finalClientType);
                         return writeErrorResponse(exchange, ResultCode.TOKEN_INVALID);
                     }
                     // 校验完全通过，注入下游上下文
@@ -126,16 +140,9 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
                     if (StrUtil.isNotBlank(role)) {
                         mutateBuilder.header(SecurityConstants.HEADER_USER_ROLE, role);
                     }
+                    mutateBuilder.header(SecurityConstants.HEADER_CLIENT_TYPE, finalClientType);
                     return chain.filter(exchange.mutate().request(mutateBuilder.build()).build());
-                })
-                .switchIfEmpty(Mono.defer(() -> {
-                    // Redis 中查不到此 Key：说明用户已调用 logout 退出登录，或者 Redis Key 已过期
-                    log.warn("Redis 中未查询到有效 Token (可能已主动注销), userId: {}", userId);
-                    if (isWhitelisted) {
-                        return chain.filter(exchange.mutate().request(mutateBuilder.build()).build());
-                    }
-                    return writeErrorResponse(exchange, ResultCode.ACCESS_TOKEN_EXPIRED);
-                }));
+                });
     }
 
     /**

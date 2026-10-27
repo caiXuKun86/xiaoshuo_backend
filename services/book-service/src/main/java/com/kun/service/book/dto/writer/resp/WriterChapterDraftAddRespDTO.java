@@ -37,7 +37,9 @@ public class WriterChapterDraftAddRespDTO implements Serializable {
     /**
      * 状态
      */
-    private Integer status;
+
+    private Integer displayStatus;
+    private Integer auditStatus;
     /**
      * 更新时间
      */

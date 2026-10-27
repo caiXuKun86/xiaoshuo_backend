@@ -4,15 +4,12 @@ import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.util.ObjUtil;
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.kun.common.core.context.UserContextHolder;
-import com.kun.common.core.enums.BookStatusEnum;
-import com.kun.common.core.enums.ChapterStatusEnum;
-import com.kun.common.core.enums.ResultCode;
+import com.kun.common.core.enums.*;
 import com.kun.common.core.exception.BusinessException;
 import com.kun.common.oss.template.OssTemplate;
-import com.kun.common.redis.constant.RedisKeyConstants;
+import com.kun.common.oss.util.ChapterPathUtils;
 import com.kun.common.redis.util.CacheUtil;
 import com.kun.service.book.domain.Author;
 import com.kun.service.book.domain.BookChapter;
@@ -71,14 +68,20 @@ public class WriterBookChapterServiceImpl extends ServiceImpl<BookChapterMapper,
         validateBookOwnership(bookChapter.getBookId());
         WriterChapterDetailRespDTO chapterDetailRespDTO = new WriterChapterDetailRespDTO();
         BeanUtil.copyProperties(bookChapter, chapterDetailRespDTO);
-
-
-        String content = null;
-        try {
-            content = ossTemplate.readChapterContent(bookChapter.getOssPath());
-        } catch (Exception e) {
-            throw new BusinessException(ResultCode.OSS_CONTENT_FETCH_FAIL);
+        String basePath = bookChapter.getOssPath();
+        Integer displayStatus = bookChapter.getDisplayStatus();
+        Integer auditStatus = bookChapter.getAuditStatus();
+        String ossPath;
+        if (ChapterDisplayStatusEnum.UNPUBLISHED.getCode().equals(displayStatus)) {
+            ossPath = ChapterPathUtils.toDraftPath(basePath);
+        } else if (ChapterAuditStatusEnum.NONE.getCode().equals(auditStatus) || ChapterAuditStatusEnum.REJECTED.getCode().equals(auditStatus)) {
+            ossPath = ChapterPathUtils.toPublishPath(basePath);
+        } else {
+            ossPath = ChapterPathUtils.toUpdatePath(basePath);
         }
+
+        String content = ossTemplate.readChapterContent(ossPath);
+
         if (StrUtil.isBlank(content)) {
             throw new BusinessException(ResultCode.OSS_CONTENT_FETCH_FAIL);
         }
@@ -94,19 +97,30 @@ public class WriterBookChapterServiceImpl extends ServiceImpl<BookChapterMapper,
         String chapterName = chapterDraftAddReqDTO.getChapterName();
         Integer isCharge = chapterDraftAddReqDTO.getIsCharge();
         Integer requiredPoints = chapterDraftAddReqDTO.getRequiredPoints();
-        String content = StrUtil.nullToDefault(chapterDraftAddReqDTO.getContent(), "");
+        String content = chapterDraftAddReqDTO.getContent();
         // 1. 基础参数非空校验
-        if (ObjUtil.hasNull(bookId, chapterIndex) || StrUtil.isBlank(chapterName)) {
+        if (ObjUtil.hasNull(bookId, chapterIndex) || StrUtil.hasBlank(chapterName, content)) {
+            throw new BusinessException(ResultCode.PARAM_INVALID);
+        }
+        if (ChapterChargeEnum.CHARGE.getCode().equals(isCharge) && requiredPoints == null) {
             throw new BusinessException(ResultCode.PARAM_INVALID);
         }
         // 2. 作家作品属主校验 (防水平越权)
-        validateBookOwnership(bookId);
-        //校验是否发布了上一章节
+        BookInfo bookInfo = validateBookOwnership(bookId);
+        if (BookOpStatusEnum.BANNED.getCode().equals(bookInfo.getStatus())) {
+            throw new BusinessException(ResultCode.BOOK_IS_BANNED);
+        }
+        if (BookStatusEnum.FINISHED.getCode().equals(bookInfo.getBookStatus())) {
+            throw new BusinessException(ResultCode.BOOK_IS_OVER);
+        }
+
+        //校验上一章节是否存在
         boolean exists = this.lambdaQuery()
                 .eq(BookChapter::getBookId, bookId)
                 .eq(chapterIndex > 1, BookChapter::getChapterIndex, chapterIndex - 1)
                 .exists();
-        if(!exists){
+
+        if (chapterIndex > 1 && !exists) {
             throw new BusinessException(ResultCode.CHAPTER_LAST_NOT_PUBLISH);
         }
         // 3. 校验该序号在数据库中是否已有记录
@@ -114,19 +128,20 @@ public class WriterBookChapterServiceImpl extends ServiceImpl<BookChapterMapper,
                 .eq(BookChapter::getBookId, bookId)
                 .eq(BookChapter::getChapterIndex, chapterIndex)
                 .one();
-        // 4. 【关键防御】前置校验：如果是已有章节，已发布或待审核状态下严禁通过草稿接口直接覆盖！
         if (oldChapter != null) {
-            Integer oldStatus = oldChapter.getStatus();
-            if (!ChapterStatusEnum.DRAFT.getCode().equals(oldStatus)) {
+            //待审核或已发布状态无法再次成为草稿
+            Integer displayStatus = oldChapter.getDisplayStatus();
+            Integer auditStatus = oldChapter.getAuditStatus();
+            if (!ChapterDisplayStatusEnum.UNPUBLISHED.getCode().equals(displayStatus) || !ChapterAuditStatusEnum.NONE.getCode().equals(auditStatus)) {
                 throw new BusinessException(ResultCode.CHAPTER_CANNOT_EDIT, "该章节已提交或待审核"); // 待审核中，禁止覆盖为草稿
             }
 
         }
-        // 5. 校验全部通过后，才执行 OSS 正文上传 (安全防污染)
+        // 5. 校验全部通过后，才执行 OSS 正文上传
         String ossPath;
         try {
             ossPath = ossTemplate.uploadChapterContent(
-                    String.format(OssTemplate.UPLOAD_CHAPTER, bookId, chapterIndex),
+                    String.format(OssTemplate.UPLOAD_CHAPTER_DRAFT, bookId, chapterIndex),
                     content
             );
         } catch (Exception e) {
@@ -138,13 +153,13 @@ public class WriterBookChapterServiceImpl extends ServiceImpl<BookChapterMapper,
         int paragraphCount = countParagraphs(content);
         // 7. 构建待持久化实体
         BookChapter bookChapter = BeanUtil.copyProperties(chapterDraftAddReqDTO, BookChapter.class);
-        bookChapter.setOssPath(ossPath);
+        bookChapter.setOssPath(ChapterPathUtils.toBasePath(ossPath));
         bookChapter.setParagraphCount(paragraphCount);
         bookChapter.setWordCount(wordCount);
-        bookChapter.setIsCharge(ObjUtil.defaultIfNull(isCharge, 0));
-        bookChapter.setRequiredPoints(ObjUtil.defaultIfNull(requiredPoints, 0));
+
         // 强制显式打上草稿状态
-        bookChapter.setStatus(ChapterStatusEnum.DRAFT.getCode());
+        bookChapter.setDisplayStatus(ChapterDisplayStatusEnum.UNPUBLISHED.getCode());
+        bookChapter.setAuditStatus(ChapterAuditStatusEnum.NONE.getCode());
         LocalDateTime now = LocalDateTime.now();
         bookChapter.setUpdateTime(now);
         if (oldChapter == null) {
@@ -169,7 +184,8 @@ public class WriterBookChapterServiceImpl extends ServiceImpl<BookChapterMapper,
                 .chapterIndex(chapterIndex)
                 .chapterName(chapterName)
                 .wordCount(wordCount)
-                .status(ChapterStatusEnum.DRAFT.getCode())
+                .displayStatus(ChapterDisplayStatusEnum.UNPUBLISHED.getCode())
+                .auditStatus(ChapterAuditStatusEnum.NONE.getCode())
                 .updateTime(now)
                 .build();
 
@@ -185,22 +201,19 @@ public class WriterBookChapterServiceImpl extends ServiceImpl<BookChapterMapper,
         Integer isCharge = chapterPublishReqDTO.getIsCharge();
         Integer requiredPoints = chapterPublishReqDTO.getRequiredPoints();
 
-        if (ObjUtil.hasNull(bookId, chapterIndex, chapterName, isCharge)) {
+        if (ObjUtil.hasNull(bookId, chapterIndex, chapterName, isCharge) || StrUtil.hasBlank(chapterName, content)) {
             throw new BusinessException(ResultCode.PARAM_INVALID);
         }
-        if (StrUtil.isBlank(chapterName)) {
-            throw new BusinessException(ResultCode.PARAM_INVALID, "章节名称不能为空");
+        if (ChapterChargeEnum.CHARGE.getCode().equals(isCharge) && requiredPoints == null) {
+            throw new BusinessException(ResultCode.PARAM_INVALID);
         }
-        if (StrUtil.isBlank(content)) {
-            throw new BusinessException(ResultCode.PARAM_INVALID, "章节正文不能为空");
-        }
-        //收费必须传入requiredPoints
-        if (isCharge == 1 && requiredPoints == null) {
-            throw new BusinessException(ResultCode.PARAM_INVALID, "付费章节必须指定消费积分");
-        }
-        BookInfo bookInfo = validateBookOwnership(bookId);
 
-        if (bookInfo.getBookStatus().equals(BookStatusEnum.FINISHED.getCode())) {
+        BookInfo bookInfo = validateBookOwnership(bookId);
+        if (BookOpStatusEnum.BANNED.getCode().equals(bookInfo.getStatus())) {
+            throw new BusinessException(ResultCode.BOOK_IS_BANNED);
+        }
+
+        if (BookStatusEnum.FINISHED.getCode().equals(bookInfo.getBookStatus())) {
             throw new BusinessException(ResultCode.BOOK_IS_OVER);
         }
 
@@ -209,74 +222,59 @@ public class WriterBookChapterServiceImpl extends ServiceImpl<BookChapterMapper,
                 .eq(BookChapter::getBookId, bookId)
                 .eq(chapterIndex > 1, BookChapter::getChapterIndex, chapterIndex - 1)
                 .exists();
-        if(!exists){
+        if (!exists) {
             throw new BusinessException(ResultCode.CHAPTER_LAST_NOT_PUBLISH);
+        }
+        BookChapter oldChapter = this.lambdaQuery()
+                .eq(BookChapter::getBookId, bookId)
+                .eq(BookChapter::getChapterIndex, chapterIndex)
+                .one();
+        if (oldChapter != null) {
+            Integer displayStatus = oldChapter.getDisplayStatus();
+            Integer auditStatus = oldChapter.getAuditStatus();
+            if (!ChapterDisplayStatusEnum.UNPUBLISHED.getCode().equals(displayStatus)
+                    || (!ChapterAuditStatusEnum.NONE.getCode().equals(auditStatus) && !ChapterAuditStatusEnum.REJECTED.getCode().equals(auditStatus))) {
+                throw new BusinessException(ResultCode.CHAPTER_ALREADY_PUBLISH);
+            }
         }
 
         String ossPath;
         try {
-            ossPath = ossTemplate.uploadChapterContent(String.format(OssTemplate.UPLOAD_CHAPTER, bookId, chapterIndex), content);
+            ossPath = ossTemplate.uploadChapterContent(String.format(OssTemplate.UPLOAD_CHAPTER_DRAFT, bookId, chapterIndex), content);
         } catch (Exception e) {
             throw new BusinessException(ResultCode.UPLOAD_CONTENT_FAILED);
         }
 
-        BookChapter bookChapter = this.lambdaQuery()
-                .eq(BookChapter::getBookId, bookId)
-                .eq(BookChapter::getChapterIndex, chapterIndex)
-                .eq(BookChapter::getStatus, ChapterStatusEnum.DRAFT.getCode())
-                .one();
+
         int wordCount = computeContentLength(content);
         int paragraphCount = countParagraphs(content);
 
-        if (bookChapter != null) {
-            boolean update = this.lambdaUpdate()
-                    .set(BookChapter::getChapterName, chapterName)
-                    .set(BookChapter::getIsCharge, isCharge)
-                    .set(BookChapter::getRequiredPoints, requiredPoints)
-                    .set(BookChapter::getWordCount, wordCount)
-                    .set(BookChapter::getParagraphCount, paragraphCount)
-                    .set(BookChapter::getStatus, ChapterStatusEnum.AUDITING.getCode())
-                    .eq(BookChapter::getId, bookChapter.getId())
-                    .eq(BookChapter::getStatus, ChapterStatusEnum.DRAFT.getCode())
-                    .update();
-            if (!update) {
-                throw new BusinessException(ResultCode.OPERATION_FAILED);
-            }
-            WriterChapterPublishRespDTO chapterPublishRespDTO = new WriterChapterPublishRespDTO();
-            chapterPublishRespDTO.setChapterId(bookChapter.getId());
-            chapterPublishRespDTO.setBookId(bookId);
-            chapterPublishRespDTO.setChapterIndex(chapterIndex);
-            chapterPublishRespDTO.setWordCount(wordCount);
-            chapterPublishRespDTO.setIsCharge(isCharge);
-            chapterPublishRespDTO.setRequiredPoints(requiredPoints);
-            chapterPublishRespDTO.setStatus(ChapterStatusEnum.AUDITING.getCode());
-            chapterPublishRespDTO.setCreateTime(LocalDateTime.now());
-            return chapterPublishRespDTO;
+        BookChapter bookChapter = new BookChapter();
+        BeanUtil.copyProperties(chapterPublishReqDTO, bookChapter);
+        bookChapter.setOssPath(ChapterPathUtils.toBasePath(ossPath));
+        bookChapter.setWordCount(wordCount);
+        bookChapter.setParagraphCount(paragraphCount);
+        bookChapter.setDisplayStatus(ChapterDisplayStatusEnum.UNPUBLISHED.getCode());
+        bookChapter.setAuditStatus(ChapterAuditStatusEnum.PUBLISH_AUDIT.getCode());
 
-        } else {
-            bookChapter = new BookChapter();
-            BeanUtil.copyProperties(chapterPublishReqDTO, bookChapter);
-            bookChapter.setOssPath(ossPath);
-            bookChapter.setWordCount(wordCount);
-            bookChapter.setParagraphCount(paragraphCount);
-            bookChapter.setStatus(ChapterStatusEnum.AUDITING.getCode());
-            boolean save = this.save(bookChapter);
-            if (!save) {
-                throw new BusinessException(ResultCode.OPERATION_FAILED);
-            }
-            WriterChapterPublishRespDTO dto = new WriterChapterPublishRespDTO();
-            BeanUtil.copyProperties(bookChapter, dto);
-            dto.setCreateTime(LocalDateTime.now());
-            return dto;
+        if (oldChapter != null) {
+            bookChapter.setId(oldChapter.getId());
         }
 
+        boolean b = this.saveOrUpdate(bookChapter);
+        if (!b) {
+            throw new BusinessException(ResultCode.OPERATION_FAILED);
+        }
 
+        WriterChapterPublishRespDTO dto = new WriterChapterPublishRespDTO();
+        BeanUtil.copyProperties(bookChapter, dto);
+        dto.setCreateTime(LocalDateTime.now());
+        return dto;
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public WriterChapterUpdateRespDTO updateChapter(WriterChapterUpdateReqDTO chapterUpdateReqDTO, Long chapterId) {
-        String chapterName = chapterUpdateReqDTO.getChapterName();
         String content = chapterUpdateReqDTO.getContent();
 
         BookChapter bookChapter = this.getById(chapterId);
@@ -284,63 +282,40 @@ public class WriterBookChapterServiceImpl extends ServiceImpl<BookChapterMapper,
         if (bookChapter == null) {
             throw new BusinessException(ResultCode.CHAPTER_NOT_FOUND);
         }
-        if (!bookChapter.getStatus().equals(ChapterStatusEnum.PUBLISHED.getCode())) {
-            throw new BusinessException(ResultCode.CHAPTER_CANNOT_EDIT, "只能编辑已发布得章节");
+        if (!bookChapter.getDisplayStatus().equals(ChapterDisplayStatusEnum.PUBLISHED.getCode())) {
+            throw new BusinessException(ResultCode.CHAPTER_CANNOT_EDIT, "只能编辑已发布的章节");
         }
         Long bookId = bookChapter.getBookId();
-        validateBookOwnership(bookId);
+        BookInfo bookInfo = validateBookOwnership(bookId);
+        if (BookOpStatusEnum.BANNED.getCode().equals(bookInfo.getStatus())) {
+            throw new BusinessException(ResultCode.BOOK_IS_BANNED);
+        }
 
-        int newCount = computeContentLength(content);
-        int newParagraphCount = countParagraphs(content);
-
+        if (BookStatusEnum.FINISHED.getCode().equals(bookInfo.getBookStatus())) {
+            throw new BusinessException(ResultCode.BOOK_IS_OVER);
+        }
         boolean update = this.lambdaUpdate()
                 .eq(BookChapter::getId, chapterId)
-                .set(StrUtil.isNotBlank(chapterName), BookChapter::getChapterName, chapterName)
-                .set(BookChapter::getWordCount, newCount)
-                .set(BookChapter::getParagraphCount, newParagraphCount)
-                .set(BookChapter::getStatus, ChapterStatusEnum.AUDITING.getCode())
-                .eq(BookChapter::getStatus, ChapterStatusEnum.PUBLISHED.getCode())
+                .set(BookChapter::getAuditStatus, ChapterAuditStatusEnum.UPDATE_AUDIT.getCode())
+                .in(BookChapter::getAuditStatus, ChapterAuditStatusEnum.NONE.getCode(), ChapterAuditStatusEnum.REJECTED.getCode(), ChapterAuditStatusEnum.UPDATE_AUDIT.getCode())
                 .update();
         if (!update) {
             throw new BusinessException(ResultCode.OPERATION_FAILED);
         }
 
-
-        Long count = bookInfoMapper.selectCount(new LambdaQueryWrapper<BookInfo>()
-                .eq(BookInfo::getId, bookId)
-                .le(BookInfo::getLatestChapterId, bookChapter.getId()));
-        boolean isNewestChapter = count > 0;
-        BookChapter latestChapter = null;
-        if (isNewestChapter) {
-            latestChapter = this.lambdaQuery()
-                    .eq(BookChapter::getBookId, bookId)
-                    .eq(BookChapter::getStatus, ChapterStatusEnum.PUBLISHED.getCode())
-                    .orderByDesc(BookChapter::getChapterIndex)
-                    .last("LIMIT 1")
-                    .one();
+        try {
+            ossTemplate.uploadChapterContent(String.format(OssTemplate.UPLOAD_CHAPTER_UPDATE, bookId, bookChapter.getChapterIndex()), content);
+        } catch (Exception e) {
+            throw new BusinessException(ResultCode.UPLOAD_CONTENT_FAILED);
         }
-        int update1 = bookInfoMapper.update(
-                new LambdaUpdateWrapper<BookInfo>()
-                        .eq(BookInfo::getId, bookId)
-                        .setSql("word_count=word_count-" + bookChapter.getWordCount())
-                        .set(isNewestChapter, BookInfo::getLatestChapterId, latestChapter != null ? latestChapter.getId() : null)
-                        .set(isNewestChapter, BookInfo::getLatestChapterName, latestChapter != null ? latestChapter.getChapterName() : "")
-                        .set(isNewestChapter, BookInfo::getLatestChapterTime, latestChapter != null ? latestChapter.getPublishTime() : null)
-        );
-        if (update1 < 1) {
-            throw new BusinessException(ResultCode.OPERATION_FAILED);
-
-        }
-
-        cacheUtil.delete(String.format(RedisKeyConstants.CACHE_BOOK_CATALOG, bookId, "ASC"));
-        cacheUtil.delete(String.format(RedisKeyConstants.CACHE_BOOK_CATALOG, bookId, "DESC"));
-        cacheUtil.delete(String.format(RedisKeyConstants.BOOK_INFO_PREFIX, bookId));
+//        cacheUtil.delete(String.format(RedisKeyConstants.CACHE_BOOK_CATALOG, bookId, "ASC"));
+//        cacheUtil.delete(String.format(RedisKeyConstants.CACHE_BOOK_CATALOG, bookId, "DESC"));
+//        cacheUtil.delete(String.format(RedisKeyConstants.BOOK_INFO_PREFIX, bookId));
         WriterChapterUpdateRespDTO dto = new WriterChapterUpdateRespDTO();
         dto.setChapterId(chapterId);
         dto.setChapterIndex(bookChapter.getChapterIndex());
-        dto.setWordCount(newCount);
+        dto.setWordCount(computeContentLength(content));
         dto.setUpdateTime(LocalDateTime.now());
-        dto.setChapterName(StrUtil.isNotBlank(chapterName) ? chapterName : bookChapter.getChapterName());
         return dto;
     }
 
@@ -351,11 +326,19 @@ public class WriterBookChapterServiceImpl extends ServiceImpl<BookChapterMapper,
         if (bookChapter == null) {
             throw new BusinessException(ResultCode.CHAPTER_NOT_FOUND);
         }
-        if (!bookChapter.getStatus().equals(ChapterStatusEnum.DRAFT.getCode())) {
-            throw new BusinessException(ResultCode.CHAPTER_CANNOT_EDIT, "只能删除草稿章节");
-        }
         Long bookId = bookChapter.getBookId();
         validateBookOwnership(bookId);
+        Integer displayStatus = bookChapter.getDisplayStatus();
+        Integer auditStatus = bookChapter.getAuditStatus();
+        if (!ChapterDisplayStatusEnum.UNPUBLISHED.getCode().equals(displayStatus) || !ChapterAuditStatusEnum.NONE.getCode().equals(auditStatus)) {
+            throw new BusinessException(ResultCode.CHAPTER_CANNOT_EDIT, "只能删除草稿章节");
+        }
+        try {
+            ossTemplate.deleteFile(ChapterPathUtils.toDraftPath(bookChapter.getOssPath()));
+        } catch (Exception e) {
+            throw new BusinessException(ResultCode.OPERATION_FAILED);
+        }
+
         boolean delete = this.removeById(chapterId);
         if (!delete) {
             throw new BusinessException(ResultCode.OPERATION_FAILED, "删除失败");

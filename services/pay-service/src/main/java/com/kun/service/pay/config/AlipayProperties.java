@@ -7,6 +7,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "alipay")
 public class AlipayProperties {
     /**
+     * 是否沙箱环境
+     */
+    private Boolean sandbox = true;
+
+    /**
      * 支付宝网关，沙箱环境: https://openapi-sandbox.dl.alipaydev.com/gateway.do 正式环境: https://openapi.alipay.com/gateway.do
      */
     private String serverUrl = "https://openapi-sandbox.dl.alipaydev.com/gateway.do";

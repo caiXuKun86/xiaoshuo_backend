@@ -19,7 +19,7 @@ public interface AdminBookChapterService extends IService<BookChapter> {
 
     PageResult<AdminChapterPageRespDTO> queryChapterPage(AdminChapterPageReqDTO chapterPageReqDTO);
 
-    AdminChapterDetailRespDTO queryChapterDetail(Long chapterId);
+    AdminChapterDetailRespDTO queryChapterDetail(Long chapterId,String type);
 
     void patchChapterStatus(Long chapterId,Integer status);
 

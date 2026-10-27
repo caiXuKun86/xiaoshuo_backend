@@ -73,6 +73,8 @@ public class ReadHistoryServiceImpl extends ServiceImpl<ReadHistoryMapper, ReadH
             readHistoryPageRespDTO.setLastReadChapterId(r.getLastReadChapterId());
             readHistoryPageRespDTO.setLastReadChapterIndex(r.getLastReadChapterIndex());
             readHistoryPageRespDTO.setLastReadChapterName(r.getLastReadChapterName());
+            readHistoryPageRespDTO.setLastReadParagraph(r.getLastReadParagraph());
+            readHistoryPageRespDTO.setReadPercent(r.getReadPercent());
             readHistoryPageRespDTO.setLastReadTime(r.getLastReadTime());
             return readHistoryPageRespDTO;
         });
@@ -85,12 +87,10 @@ public class ReadHistoryServiceImpl extends ServiceImpl<ReadHistoryMapper, ReadH
         Long userId = UserContextHolder.getUserId();
 
         if (bookIds == null || CollUtil.isEmpty(bookIds)) {
-            boolean remove = this.remove(new LambdaQueryWrapper<ReadHistory>()
+            this.remove(new LambdaQueryWrapper<ReadHistory>()
                     .eq(ReadHistory::getUserId, userId)
             );
-            if (!remove) {
-                throw new BusinessException(ResultCode.OPERATION_FAILED);
-            }
+            return;
         }
         int count = readHistoryMapper.deleteByBookIds(bookIds, userId);
         if (count < 1) {

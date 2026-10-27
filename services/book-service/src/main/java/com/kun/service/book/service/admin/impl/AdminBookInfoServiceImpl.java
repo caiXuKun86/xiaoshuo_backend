@@ -3,10 +3,12 @@ package com.kun.service.book.service.admin.impl;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
+import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.kun.common.core.enums.BookOpStatusEnum;
+import com.kun.common.core.enums.ChapterAuditStatusEnum;
 import com.kun.common.core.enums.ChapterStatusEnum;
 import com.kun.common.core.enums.ResultCode;
 import com.kun.common.core.exception.BusinessException;
@@ -46,36 +48,20 @@ public class AdminBookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookIn
     @Override
     public PageResult<AdminBookInfoPageRespDTO> queryBookInfoPage(AdminBookInfoPageReqDTO reqDTO) {
 
-        Long channelId = reqDTO.getChannelId();
-        Long categoryId = reqDTO.getCategoryId();
-        String authorName = reqDTO.getAuthorName();
-        Integer bookStatus = reqDTO.getBookStatus();
-        Integer status = reqDTO.getStatus();
         String bookName = reqDTO.getBookName();
-        Integer minWordCount = reqDTO.getMinWordCount();
-        Integer maxWordCount = reqDTO.getMaxWordCount();
+        String authorName = reqDTO.getAuthorName();
+        Long categoryId = reqDTO.getCategoryId();
+        Integer status = reqDTO.getStatus();
+        Integer bookStatus = reqDTO.getBookStatus();
 
         LambdaQueryWrapper<BookInfo> queryWrapper = new LambdaQueryWrapper<>();
-        queryWrapper.eq(status != null, BookInfo::getStatus, status)
-                .eq(bookStatus != null, BookInfo::getBookStatus, bookStatus)
-                .likeRight(StrUtil.isNotBlank(authorName), BookInfo::getAuthorName, authorName)
-                .likeRight(StrUtil.isNotBlank(bookName), BookInfo::getBookName, bookName)
-                .ge(minWordCount != null, BookInfo::getWordCount, minWordCount)
-                .le(maxWordCount != null, BookInfo::getWordCount, maxWordCount);
 
-        if (categoryId != null && categoryId > 0) {
-            // 精确匹配二级分类
-            queryWrapper.eq(BookInfo::getCategoryId, categoryId);
-        } else if (channelId != null && channelId > 0) {
-            List<Long> childrenCategoryIds = categoryMapper.selectList(new LambdaQueryWrapper<Category>()
-                            .select(Category::getId)
-                            .eq(Category::getParentId, channelId)
-//                    .eq(Category::getStatus, CategoryStatusEnum.SHOW)
-            ).stream().map(Category::getId).toList();
-            // 只选了一级频道 (例如男频/女频)，使用子查询匹配该频道下的所有子分类
-            queryWrapper.in(CollUtil.isNotEmpty(childrenCategoryIds), BookInfo::getCategoryId, childrenCategoryIds);
-        }
-
+        queryWrapper
+                .like(StringUtils.hasText(bookName), BookInfo::getBookName, bookName)
+                .like(StringUtils.hasText(authorName), BookInfo::getAuthorName, authorName)
+                .eq(categoryId != null, BookInfo::getCategoryId, categoryId)
+                .eq(status != null, BookInfo::getStatus, status)
+                .eq(bookStatus != null, BookInfo::getBookStatus, bookStatus);
 
         // 5. 排序规则：若未传自定义排序，默认按更新时间倒序
         if (!StringUtils.hasText(reqDTO.getSortField())) {
@@ -88,26 +74,21 @@ public class AdminBookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookIn
         return PageResult.of(page, bookInfo -> {
             AdminBookInfoPageRespDTO dto = new AdminBookInfoPageRespDTO();
             BeanUtils.copyProperties(bookInfo, dto);
-            if (StringUtils.hasText(bookInfo.getTags())) {
-                dto.setTags(List.of(bookInfo.getTags().split(",")));
-            } else {
-                dto.setTags(Collections.emptyList());
-            }
+            dto.setTags(parseTags(bookInfo.getTags()));
             return dto;
         });
     }
 
     @Override
     public AdminBookInfoDetailRespDTO queryBookInfoDetail(Long bookId) {
-        AdminBookInfoDetailRespDTO bookInfoDetailRespDTO = new AdminBookInfoDetailRespDTO();
         BookInfo bookInfo = this.getById(bookId);
         if (bookInfo == null) {
             throw new BusinessException(ResultCode.BOOK_NOT_FOUND);
         }
+        AdminBookInfoDetailRespDTO bookInfoDetailRespDTO = new AdminBookInfoDetailRespDTO();
         BeanUtil.copyProperties(bookInfo, bookInfoDetailRespDTO);
-        bookInfoDetailRespDTO.setTags(List.of(bookInfo.getTags().split(",")));
+        bookInfoDetailRespDTO.setTags(parseTags(bookInfo.getTags()));
         return bookInfoDetailRespDTO;
-
     }
 
     @Override
@@ -141,23 +122,35 @@ public class AdminBookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookIn
         if (!delete) {
             throw new BusinessException(ResultCode.OPERATION_FAILED);
         }
-
     }
 
     @Override
     public AdminBookInfoDashboardRespDTO queryBookInfoDashboard() {
-        AdminBookInfoDashboardRespDTO dto = baseMapper.countBookStats(0,1,1,0);
+        AdminBookInfoDashboardRespDTO dto = baseMapper.countBookStats(0, 1, 1, 0);
 
         int totalCategories = categoryMapper.selectCount(new LambdaQueryWrapper<Category>()).intValue();
         int auditingChapters = bookChapterMapper.selectCount(new LambdaQueryWrapper<BookChapter>()
-                .eq(BookChapter::getStatus, ChapterStatusEnum.AUDITING.getCode())
+                .in(BookChapter::getAuditStatus, ChapterAuditStatusEnum.PUBLISH_AUDIT.getCode(), ChapterAuditStatusEnum.UPDATE_AUDIT.getCode())
         ).intValue();
         dto.setTotalCategories(totalCategories);
         dto.setAuditingChapters(auditingChapters);
         return dto;
     }
+
+    /**
+     * 解析标签字符串 (支持逗号分隔与 JSON 数组格式)
+     */
+    private List<String> parseTags(String tagsStr) {
+        if (!StringUtils.hasText(tagsStr)) {
+            return Collections.emptyList();
+        }
+        String t = tagsStr.trim();
+        if (t.startsWith("[") && t.endsWith("]")) {
+            try {
+                return JSONUtil.toList(t, String.class);
+            } catch (Exception ignored) {
+            }
+        }
+        return List.of(t.split(","));
+    }
 }
-
-
-
-

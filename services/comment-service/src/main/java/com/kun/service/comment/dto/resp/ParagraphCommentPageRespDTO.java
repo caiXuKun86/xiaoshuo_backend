@@ -34,6 +34,11 @@ public class ParagraphCommentPageRespDTO implements Serializable {
      * 发评人昵称 (冗余快照，避免高频联表查询 user)
      */
     private String userNickname;
+
+    /**
+     * 发评人头像
+     */
+    private String userAvatar;
     /**
      * 评论文本内容 (已过敏感词过滤)
      */

@@ -23,14 +23,47 @@ public final class RedisKeyConstants {
 
     // ==================== 2. 用户与资产服务 (User Service) ====================
     /**
-     * 用户访问令牌 Key: user:token:{userId}
+     * 用户访问令牌 Key: user:token:{userId} (旧单端兼容)
      */
     public static final String USER_TOKEN_PREFIX = "user:token:";
 
     /**
-     * 用户双 Token 刷新凭据 Key: user:refresh_token:{userId}
+     * 用户双 Token 刷新凭据 Key: user:refresh_token:{userId} (旧单端兼容)
      */
     public static final String USER_REFRESH_TOKEN_PREFIX = "user:refresh_token:";
+
+    /**
+     * 多端用户访问令牌 Key 模板: user:token:{clientType}:{userId}
+     */
+    public static final String USER_TOKEN_KEY_FORMAT = "user:token:%s:%s";
+
+    /**
+     * 多端用户双 Token 刷新凭据 Key 模板: user:refresh_token:{clientType}:{userId}
+     */
+    public static final String USER_REFRESH_TOKEN_KEY_FORMAT = "user:refresh_token:%s:%s";
+
+    /**
+     * 用户全端访问令牌 Key 匹配通配符: user:token:*:{userId}
+     */
+    public static final String USER_ALL_TOKEN_PATTERN = "user:token:*:%s";
+
+    /**
+     * 用户全端刷新凭据 Key 匹配通配符: user:refresh_token:*:{userId}
+     */
+    public static final String USER_ALL_REFRESH_TOKEN_PATTERN = "user:refresh_token:*:%s";
+
+    public static String buildUserTokenKey(String clientType, Long userId) {
+        return String.format(USER_TOKEN_KEY_FORMAT, clientType, userId);
+    }
+
+    public static String buildUserRefreshTokenKey(String clientType, Long userId) {
+        return String.format(USER_REFRESH_TOKEN_KEY_FORMAT, clientType, userId);
+    }
+
+    /**
+     * 跨端单点登录一次性 Ticket Key 前缀: sso:ticket:{ticket}
+     */
+    public static final String SSO_TICKET_PREFIX = "sso:ticket:";
 
     /**
      * 每日连续签到打卡 BitMap Key: user:signin:{userId}:{yyyyMM}
@@ -91,7 +124,7 @@ public final class RedisKeyConstants {
     /**
      * 评论点赞计数 HASH: comment:likes:count (field comment_id , value: count)
      */
-    public static final String COMMENT_LIKES_COUNT_PREFIX = "comment:likes:";
+    public static final String COMMENT_LIKES_COUNT_PREFIX = "comment:likes:count";
 
     /**
      * 段评气泡聚合统计 Hash: chapter:paragraph_comments:{chapterId} (field: paragraph_index, value: count)
@@ -112,12 +145,12 @@ public final class RedisKeyConstants {
     /**
      * 支付成功业务操作分布式锁 Key: lock:pay:order:complete:{orderNo}
      */
-    public static final String LOCK_PAY_ORDER_COMPLETE = "lock:pay:order:%s";
+    public static final String LOCK_PAY_ORDER_COMPLETE = "lock:pay:order:complete:%s";
 
     /**
-     * 控制对同一笔订单查询支付宝的频次 Key pay:query:throttle:{orderNo}
+     * 控制对同一笔订单查询支付宝的频次 Key: pay:query:throttle:{orderNo}
      */
-    public static final String RATE_PAY_QUERY_ORDER = "lock:pay:order:%s";
+    public static final String RATE_PAY_QUERY_ORDER = "pay:query:throttle:%s";
 
 
 

@@ -39,6 +39,13 @@ public class BookFeignClientFallbackFactory implements FallbackFactory<BookFeign
                 // 返回兜底的默认值或友好提示
                 return Result.fail(503, "图书服务不可用(降级响应)");
             }
+
+            @Override
+            public Result<Boolean> updateCollectCount(Long bookId, Integer count) {
+                log.error("调用 service-book 失败，触发降级，原因: {}", cause.getMessage());
+                // 返回兜底的默认值或友好提示
+                return Result.fail(503, "图书服务不可用(降级响应)");
+            }
         };
     }
 }

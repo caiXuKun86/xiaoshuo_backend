@@ -38,8 +38,6 @@ public class PayOrderController {
         return Result.success(orderStatusQueryRespDTO);
     }
 
-
-
     /**
      * 支付宝异步回调通知 (必须是 POST 请求，且返回纯文本 "success" 或 "fail")
      */

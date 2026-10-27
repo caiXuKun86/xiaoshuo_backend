@@ -100,8 +100,7 @@ public class ProgressSyncBatchConsumer implements MessageListenerConcurrently, I
                 bookshelfService.lambdaUpdate()
                         .eq(Bookshelf::getUserId, item.getUserId())
                         .eq(Bookshelf::getBookId, item.getBookId())
-                        .apply("last_read_time IS NULL OR last_read_time <= {0}", lastReadTime)
-                        .set(Bookshelf::getLastReadChapterId, item.getChapterId())
+                        .and(w -> w.isNull(Bookshelf::getLastReadTime).or().le(Bookshelf::getLastReadTime, lastReadTime))                        .set(Bookshelf::getLastReadChapterId, item.getChapterId())
                         .set(Bookshelf::getLastReadChapterIndex, item.getChapterIndex())
                         .set(Bookshelf::getLastReadChapterName, item.getChapterName())
                         .set(Bookshelf::getLastReadParagraph, item.getParagraphIndex())
@@ -130,10 +129,8 @@ public class ProgressSyncBatchConsumer implements MessageListenerConcurrently, I
                 } else {
                     // 3. 数据库里已有 -> 更新进度
                     readHistoryService.lambdaUpdate()
-                            .eq(ReadHistory::getUserId, item.getUserId())
-                            .eq(ReadHistory::getBookId, item.getBookId())
-                            .apply("last_read_time IS NULL OR last_read_time <= {0}", lastReadTime)
-                            .set(ReadHistory::getLastReadChapterId, item.getChapterId())
+                            .eq(ReadHistory::getId, history.getId())
+                            .and(w -> w.isNull(ReadHistory::getLastReadTime).or().le(ReadHistory::getLastReadTime, lastReadTime))                            .set(ReadHistory::getLastReadChapterId, item.getChapterId())
                             .set(ReadHistory::getLastReadChapterIndex, item.getChapterIndex())
                             .set(ReadHistory::getLastReadChapterName, item.getChapterName())
                             .set(ReadHistory::getLastReadParagraph, item.getParagraphIndex())

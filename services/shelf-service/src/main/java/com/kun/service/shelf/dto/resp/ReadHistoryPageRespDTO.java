@@ -56,12 +56,19 @@ public class ReadHistoryPageRespDTO implements Serializable {
      */
     private String lastReadChapterName;
 
+    /**
+     * 读到的段落序号
+     */
+    private Integer lastReadParagraph;
+
+    /**
+     * 本章阅读百分比
+     */
+    private java.math.BigDecimal readPercent;
 
     /**
      * 最后一次阅读时间
      */
     private LocalDateTime lastReadTime;
-
-
 }
 

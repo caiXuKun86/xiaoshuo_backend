@@ -11,10 +11,7 @@ import com.kun.service.book.domain.BookInfo;
 import com.kun.service.book.service.BookChapterService;
 import com.kun.service.book.service.BookInfoService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 import java.util.Collection;
 import java.util.Collections;
@@ -63,6 +60,8 @@ public class BookController implements BookFeignClient {
         ChapterDTO chapterDTO = BeanUtil.copyProperties(bookChapter, ChapterDTO.class);
         return Result.success(chapterDTO);
     }
+
+
 
 
 }

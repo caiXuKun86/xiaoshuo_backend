@@ -26,5 +26,4 @@ public interface CommentInfoService extends IService<CommentInfo> {
 
     CommentLikeRespDTO likeComment(Long commentId, CommentLikeReqDTO commentLikeReqDTO);
 
-    void deleteComment(Long commentId);
 }

@@ -24,10 +24,10 @@ public class CloseTimeoutOrderConsumer implements MessageListenerConcurrently, I
     @Value("${rocketmq.namesrv-addr:127.0.0.1:9876}")
     private String namesrvAddr;
 
-    // 当前消费者专属配置
-    private static final String CONSUMER_GROUP = "user-asset-update-consumer-group";
+    // 当前超时关单消费者专属配置
+    private static final String CONSUMER_GROUP = "pay-order-close-consumer-group";
     private static final String TOPIC = "pay_topic";
-    private static final String TAG = "tag_order_pay_success";
+    private static final String TAG = "tag_order_timeout";
 
     private DefaultMQPushConsumer consumer;
     private final PayOrderService payOrderService;
@@ -52,13 +52,13 @@ public class CloseTimeoutOrderConsumer implements MessageListenerConcurrently, I
         consumer.registerMessageListener(this);
 
         consumer.start();
-        log.info("【消费者已启动】Topic: {}, Group: {}", TOPIC, CONSUMER_GROUP);
+        log.info("【超时关单消费者已启动】Topic: {}, Group: {}", TOPIC, CONSUMER_GROUP);
     }
 
     // 2. 核心业务消费逻辑（原生支持 List<MessageExt> 批量处理）
     @Override
     public ConsumeConcurrentlyStatus consumeMessage(List<MessageExt> records, ConsumeConcurrentlyContext context) {
-        log.info("【收到新消息】数量: {}", records.size());
+        log.info("【收到超时关单新消息】数量: {}", records.size());
         if (CollUtil.isEmpty(records)) {
             return ConsumeConcurrentlyStatus.CONSUME_SUCCESS;
         }
@@ -68,7 +68,7 @@ public class CloseTimeoutOrderConsumer implements MessageListenerConcurrently, I
             payOrderService.closeTimeoutOrder(orderNo);
             return ConsumeConcurrentlyStatus.CONSUME_SUCCESS;
         } catch (Throwable t) {
-            log.error("消费处理异常，触发稍后重试", t);
+            log.error("超时关单消费处理异常，触发稍后重试", t);
             return ConsumeConcurrentlyStatus.RECONSUME_LATER;
         }
     }
@@ -78,9 +78,8 @@ public class CloseTimeoutOrderConsumer implements MessageListenerConcurrently, I
     public void destroy() {
         if (consumer != null) {
             consumer.shutdown();
-            log.info("【消费者已平滑关闭】Group: {}", CONSUMER_GROUP);
+            log.info("【超时关单消费者已平滑关闭】Group: {}", CONSUMER_GROUP);
         }
     }
-
 
 }

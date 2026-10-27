@@ -12,6 +12,20 @@ import java.util.List;
 @NoArgsConstructor
 public class WriterBookInfoUpdateReqDTO implements Serializable {
 
+    /**
+     * 小说书名
+     */
+    private String bookName;
+
+    /**
+     * 频道 ID (父级分类)
+     */
+    private Integer channelId;
+
+    /**
+     * 分类 ID (子级分类)
+     */
+    private Integer categoryId;
 
     /**
      * 封面图 OSS 地址
@@ -24,10 +38,8 @@ public class WriterBookInfoUpdateReqDTO implements Serializable {
     private String description;
 
     /**
-     * 标签 (逗号隔开，如"穿越,系统")
+     * 标签列表
      */
     private List<String> tags;
 
-
 }
-

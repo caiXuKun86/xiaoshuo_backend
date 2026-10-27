@@ -7,12 +7,11 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import com.kun.common.core.enums.ChapterChargeEnum;
-import com.kun.common.core.enums.ChapterStatusEnum;
-import com.kun.common.core.enums.ResultCode;
+import com.kun.common.core.enums.*;
 import com.kun.common.core.exception.BusinessException;
 import com.kun.common.database.page.PageResult;
 import com.kun.common.oss.template.OssTemplate;
+import com.kun.common.oss.util.ChapterPathUtils;
 import com.kun.service.book.domain.BookChapter;
 import com.kun.service.book.domain.BookInfo;
 import com.kun.service.book.dto.admin.req.AdminChapterBatchSetChargeReqDTO;
@@ -23,8 +22,8 @@ import com.kun.service.book.dto.admin.resp.AdminChapterPageRespDTO;
 import com.kun.service.book.mapper.BookChapterMapper;
 import com.kun.service.book.mapper.BookInfoMapper;
 import com.kun.service.book.service.admin.AdminBookChapterService;
-import com.kun.service.book.service.admin.stragety.ChapterStatusHandler;
-import com.kun.service.book.service.admin.stragety.ChapterStatusHandlerFactory;
+import com.kun.service.book.service.admin.stragety.ChapterAuditHandler;
+import com.kun.service.book.service.admin.stragety.ChapterAuditHandlerFactory;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -44,11 +43,12 @@ public class AdminBookChapterServiceImpl extends ServiceImpl<BookChapterMapper, 
 
     private final BookInfoMapper bookInfoMapper;
     private final OssTemplate ossTemplate;
-    private final ChapterStatusHandlerFactory chapterStatusHandlerFactory;
+    private final ChapterAuditHandlerFactory chapterAuditHandlerFactory;
 
     @Override
     public PageResult<AdminChapterPageRespDTO> queryChapterPage(AdminChapterPageReqDTO reqDTO) {
-        Integer status = reqDTO.getStatus();
+        Integer auditStatus = reqDTO.getAuditStatus();
+        Integer displayStatus = reqDTO.getDisplayStatus();
         Integer isCharge = reqDTO.getIsCharge();
         Long bookId = reqDTO.getBookId();
         String chapterName = reqDTO.getChapterName();
@@ -61,7 +61,8 @@ public class AdminBookChapterServiceImpl extends ServiceImpl<BookChapterMapper, 
 
 
         LambdaQueryWrapper<BookChapter> queryWrapper = new LambdaQueryWrapper<>();
-        queryWrapper.eq(status != null, BookChapter::getStatus, status)
+        queryWrapper.eq(auditStatus != null, BookChapter::getAuditStatus, auditStatus)
+                .eq(displayStatus != null, BookChapter::getDisplayStatus, displayStatus)
                 .eq(isCharge != null, BookChapter::getIsCharge, isCharge)
                 .eq(bookId != null, BookChapter::getBookId, bookId)
                 .likeRight(StrUtil.isNotBlank(chapterName), BookChapter::getChapterName, chapterName);
@@ -78,24 +79,39 @@ public class AdminBookChapterServiceImpl extends ServiceImpl<BookChapterMapper, 
     }
 
     @Override
-    public AdminChapterDetailRespDTO queryChapterDetail(Long chapterId) {
+    public AdminChapterDetailRespDTO queryChapterDetail(Long chapterId, String type) {
 
         BookChapter bookChapter = this.getById(chapterId);
         if (bookChapter == null) {
             throw new BusinessException(ResultCode.CHAPTER_NOT_FOUND);
         }
-        AdminChapterDetailRespDTO chapterDetailRespDTO = new AdminChapterDetailRespDTO();
-        BeanUtil.copyProperties(bookChapter, chapterDetailRespDTO);
 
-        String content = null;
-        try {
-            content = ossTemplate.readChapterContent(bookChapter.getOssPath());
-        } catch (Exception e) {
-            throw new BusinessException(ResultCode.OSS_CONTENT_FETCH_FAIL);
+        String basePath = bookChapter.getOssPath();
+        Integer displayStatus = bookChapter.getDisplayStatus();
+        Integer auditStatus = bookChapter.getAuditStatus();
+        String ossPath;
+        if (ChapterDisplayStatusEnum.UNPUBLISHED.getCode().equals(displayStatus)) {
+            ossPath = ChapterPathUtils.toDraftPath(basePath);
+        } else if (ChapterAuditStatusEnum.NONE.getCode().equals(auditStatus)) {
+            ossPath = ChapterPathUtils.toPublishPath(basePath);
+        } else {
+            if (type.equals("publish")) {
+                ossPath = ChapterPathUtils.toPublishPath(basePath);
+            } else {
+                ossPath = ChapterPathUtils.toUpdatePath(basePath);
+
+            }
+
         }
+        String content = null;
+
+        content = ossTemplate.readChapterContent(ossPath);
+
         if (StrUtil.isBlank(content)) {
             throw new BusinessException(ResultCode.OSS_CONTENT_FETCH_FAIL);
         }
+        AdminChapterDetailRespDTO chapterDetailRespDTO = new AdminChapterDetailRespDTO();
+        BeanUtil.copyProperties(bookChapter, chapterDetailRespDTO);
         chapterDetailRespDTO.setContent(content);
         return chapterDetailRespDTO;
 
@@ -104,18 +120,24 @@ public class AdminBookChapterServiceImpl extends ServiceImpl<BookChapterMapper, 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void patchChapterStatus(Long chapterId, Integer status) {
-        ChapterStatusEnum statusEnum = ChapterStatusEnum.getByCode(status);
-        if (statusEnum == null) {
-            throw new BusinessException(ResultCode.PARAM_INVALID, "状态不存在");
+        ChapterAuditActionEnum actionEnum = ChapterAuditActionEnum.getByCode(status);
+        if (actionEnum == null) {
+            throw new BusinessException(ResultCode.PARAM_INVALID, "审核操作参数无效");
         }
 
         BookChapter bookChapter = this.getById(chapterId);
         if (bookChapter == null) {
             throw new BusinessException(ResultCode.CHAPTER_NOT_FOUND);
         }
-        ChapterStatusHandler chapterStatusHandler = chapterStatusHandlerFactory.getHandler(status);
-        chapterStatusHandler.handle(bookChapter, null);
 
+        // 获取对应的策略处理器
+        ChapterAuditHandler handler = chapterAuditHandlerFactory.getHandler(actionEnum.getCode(), bookChapter);
+        if (handler == null) {
+            throw new BusinessException(ResultCode.PARAM_INVALID, "不支持的状态流转");
+        }
+
+        // 执行状态变更与 OSS 文件流转
+        handler.handle(bookChapter);
     }
 
 
@@ -155,8 +177,10 @@ public class AdminBookChapterServiceImpl extends ServiceImpl<BookChapterMapper, 
         if (bookChapter == null) {
             throw new BusinessException(ResultCode.CHAPTER_NOT_FOUND);
         }
-        if (!bookChapter.getStatus().equals(ChapterStatusEnum.DRAFT.getCode())) {
-            throw new BusinessException(ResultCode.CHAPTER_CANNOT_EDIT, "只能删除草稿章节");
+        Integer displayStatus = bookChapter.getDisplayStatus();
+        Integer auditStatus = bookChapter.getAuditStatus();
+        if (!ChapterDisplayStatusEnum.UNPUBLISHED.getCode().equals(displayStatus) || !ChapterAuditStatusEnum.NONE.getCode().equals(auditStatus)) {
+            throw new BusinessException(ResultCode.CHAPTER_CANNOT_EDIT, "只能删除草稿章节"); // 待审核中，禁止覆盖为草稿
         }
         boolean delete = this.removeById(chapterId);
         if (!delete) {

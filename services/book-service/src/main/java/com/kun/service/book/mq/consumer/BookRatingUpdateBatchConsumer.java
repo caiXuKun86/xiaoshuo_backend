@@ -48,8 +48,8 @@ public class BookRatingUpdateBatchConsumer implements MessageListenerConcurrentl
         consumer.subscribe(TOPIC, TAG);
 
         // 设置并发线程数
-        consumer.setConsumeThreadMin(32);
-        consumer.setConsumeThreadMax(32);
+        consumer.setConsumeThreadMin(20);
+        consumer.setConsumeThreadMax(20);
 
         // 设置批量拉取与批量消费
         consumer.setPullBatchSize(32);

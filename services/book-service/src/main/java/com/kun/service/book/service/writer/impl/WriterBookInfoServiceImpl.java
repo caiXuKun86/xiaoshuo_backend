@@ -9,9 +9,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.kun.common.core.context.UserContextHolder;
-import com.kun.common.core.enums.BookStatusEnum;
-import com.kun.common.core.enums.ChapterStatusEnum;
-import com.kun.common.core.enums.ResultCode;
+import com.kun.common.core.enums.*;
 import com.kun.common.core.exception.BusinessException;
 import com.kun.common.database.page.PageResult;
 import com.kun.common.oss.constants.OSSConstants;
@@ -55,7 +53,6 @@ public class WriterBookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookI
     private final CacheUtil cacheUtil;
     private final AuthorMapper authorMapper;
     private final CategoryMapper categoryMapper;
-
     private final BookChapterMapper bookChapterMapper;
 
     @Override
@@ -71,9 +68,8 @@ public class WriterBookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookI
                 .eq(bookStatus != null, BookInfo::getBookStatus, bookStatus)
                 .eq(BookInfo::getAuthorId, authorId);
 
-        queryWrapper.and(StrUtil.isNotBlank(keyword),wq -> wq.like(BookInfo::getBookName, keyword)
+        queryWrapper.and(StrUtil.isNotBlank(keyword), wq -> wq.like(BookInfo::getBookName, keyword)
                 .or().like(BookInfo::getTags, keyword));
-
 
         // 5. 排序规则：若未传自定义排序，默认按更新时间倒序
         if (!StringUtils.hasText(reqDTO.getSortField())) {
@@ -86,11 +82,8 @@ public class WriterBookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookI
         return PageResult.of(page, bookInfo -> {
             WriterBookInfoPageRespDTO dto = new WriterBookInfoPageRespDTO();
             BeanUtils.copyProperties(bookInfo, dto);
-            if (StringUtils.hasText(bookInfo.getTags())) {
-                dto.setTags(List.of(bookInfo.getTags().split(",")));
-            } else {
-                dto.setTags(Collections.emptyList());
-            }
+            dto.setCategoryId(bookInfo.getCategoryId() != null ? bookInfo.getCategoryId().longValue() : null);
+            dto.setTags(parseTags(bookInfo.getTags()));
             return dto;
         });
     }
@@ -101,9 +94,14 @@ public class WriterBookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookI
         WriterBookInfoDetailRespDTO bookInfoDetailRespDTO = new WriterBookInfoDetailRespDTO();
 
         BeanUtil.copyProperties(bookInfo, bookInfoDetailRespDTO);
-        bookInfoDetailRespDTO.setTags(List.of(bookInfo.getTags().split(",")));
+        bookInfoDetailRespDTO.setTags(parseTags(bookInfo.getTags()));
+        if (bookInfo.getCategoryId() != null) {
+            Category category = categoryMapper.selectById(bookInfo.getCategoryId());
+            if (category != null) {
+                bookInfoDetailRespDTO.setChannelId(category.getParentId());
+            }
+        }
         return bookInfoDetailRespDTO;
-
     }
 
     @Override
@@ -113,9 +111,8 @@ public class WriterBookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookI
         Integer channelId = bookPublishReqDTO.getChannelId();
         Integer categoryId = bookPublishReqDTO.getCategoryId();
         List<String> tags = bookPublishReqDTO.getTags();
-        Integer status = bookPublishReqDTO.getStatus();
+        Integer status = bookPublishReqDTO.getStatus() ;
         String coverUrl = bookPublishReqDTO.getCoverUrl();
-
 
         if (ObjUtil.hasEmpty(channelId, categoryId, status)) {
             throw new BusinessException(ResultCode.PARAM_INVALID);
@@ -128,7 +125,7 @@ public class WriterBookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookI
             coverUrl = OSSConstants.DEFAULT_COVER_URL;
         }
         Author author = getCurrentAuthor();
-
+        //书名不允许重复
         Long count = this.lambdaQuery()
                 .eq(BookInfo::getAuthorId, author.getId())
                 .eq(BookInfo::getBookName, bookName)
@@ -138,13 +135,18 @@ public class WriterBookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookI
         }
         Category channel = categoryMapper.selectById(channelId);
         Category category = categoryMapper.selectById(categoryId);
+
         if (channel == null || category == null) {
             throw new BusinessException(ResultCode.CATEGORY_NOT_FOUND);
         }
+        if (channelId != null && category.getParentId() != null && !Long.valueOf(channelId).equals(category.getParentId())) {
+            throw new BusinessException(ResultCode.PARAM_INVALID, "所选分类与频道不匹配");
+        }
+
         BookInfo bookInfo = new BookInfo();
         BeanUtil.copyProperties(bookPublishReqDTO, bookInfo);
         bookInfo.setBookStatus(BookStatusEnum.SERIALIZING.getCode());
-        bookInfo.setTags(JSONUtil.toJsonStr(tags));
+        bookInfo.setTags(CollUtil.isNotEmpty(tags) ? String.join(",", tags) : "");
         bookInfo.setCollectCount(0);
         bookInfo.setScore(new BigDecimal(0));
         bookInfo.setWordCount(0);
@@ -163,28 +165,65 @@ public class WriterBookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookI
 
     @Override
     public void updateBookInfo(Long bookId, WriterBookInfoUpdateReqDTO bookInfoUpdateReqDTO) {
+        BookInfo bookInfo = validateBookOwnership(bookId);
+        if (BookOpStatusEnum.BANNED.getCode().equals(bookInfo.getStatus())) {
+            throw new BusinessException(ResultCode.BOOK_IS_BANNED);
+        }
+        String bookName = bookInfoUpdateReqDTO.getBookName();
+        Integer channelId = bookInfoUpdateReqDTO.getChannelId();
+        Integer categoryId = bookInfoUpdateReqDTO.getCategoryId();
         String coverUrl = bookInfoUpdateReqDTO.getCoverUrl();
         String description = bookInfoUpdateReqDTO.getDescription();
         List<String> tags = bookInfoUpdateReqDTO.getTags();
-        validateBookOwnership(bookId);
+
+        // 1. 如果修改了书名，校验同一作者下的书名重复性
+        if (StrUtil.isNotBlank(bookName) && !bookName.equals(bookInfo.getBookName())) {
+            Long count = this.lambdaQuery()
+                    .eq(BookInfo::getAuthorId, bookInfo.getAuthorId())
+                    .eq(BookInfo::getBookName, bookName)
+                    .ne(BookInfo::getId, bookId)
+                    .count();
+            if (count > 0) {
+                throw new BusinessException(ResultCode.BOOK_NAME_REPEAT);
+            }
+        }
+
+        // 2. 如果修改了分类，校验分类是否存在并同步更新分类冗余名
+        Category category = null;
+        if (categoryId != null && !categoryId.equals(bookInfo.getCategoryId())) {
+            category = categoryMapper.selectById(categoryId);
+            if (category == null) {
+                throw new BusinessException(ResultCode.CATEGORY_NOT_FOUND);
+            }
+            if (channelId != null && category.getParentId() != null && !Long.valueOf(channelId).equals(category.getParentId())) {
+                throw new BusinessException(ResultCode.PARAM_INVALID, "所选分类与频道不匹配");
+            }
+        }
+
+        // 3. 执行动态更新
         boolean update = this.lambdaUpdate()
-                .eq(BookInfo::getId,bookId)
+                .eq(BookInfo::getId, bookId)
+                .set(StrUtil.isNotBlank(bookName), BookInfo::getBookName, bookName)
+                .set(categoryId != null, BookInfo::getCategoryId, categoryId)
+                .set(category != null, BookInfo::getCategoryName, category != null ? category.getName() : null)
                 .set(StrUtil.isNotBlank(coverUrl), BookInfo::getCoverUrl, coverUrl)
                 .set(StrUtil.isNotBlank(description), BookInfo::getDescription, description)
-                .set(CollUtil.isNotEmpty(tags), BookInfo::getTags, JSONUtil.toJsonStr(tags))
+                .set(tags != null, BookInfo::getTags, tags != null ? (CollUtil.isNotEmpty(tags) ? String.join(",", tags) : "") : null)
                 .update();
         if (!update) {
             throw new BusinessException(ResultCode.OPERATION_FAILED);
         }
-        cacheUtil.delete(RedisKeyConstants.BOOK_INFO_PREFIX);
+        cacheUtil.delete(String.format(RedisKeyConstants.BOOK_INFO_PREFIX, bookId));
 
     }
 
     @Override
     public void overBook(Long bookId) {
 
-        validateBookOwnership(bookId);
-
+        BookInfo bookInfo = validateBookOwnership(bookId);
+        if (BookOpStatusEnum.BANNED.getCode().equals(bookInfo.getStatus())) {
+            throw new BusinessException(ResultCode.BOOK_IS_BANNED);
+        }
         boolean update = this.lambdaUpdate()
                 .set(BookInfo::getBookStatus, BookStatusEnum.FINISHED.getCode())
                 .eq(BookInfo::getId, bookId)
@@ -194,7 +233,7 @@ public class WriterBookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookI
             throw new BusinessException(ResultCode.OPERATION_FAILED);
 
         }
-        cacheUtil.delete(RedisKeyConstants.BOOK_INFO_PREFIX);
+        cacheUtil.delete(String.format(RedisKeyConstants.BOOK_INFO_PREFIX, bookId));
 
     }
 
@@ -207,7 +246,7 @@ public class WriterBookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookI
                 .list();
 
         List<Long> bookIds = bookInfoList.stream().map(BookInfo::getId).toList();
-        if(CollUtil.isEmpty(bookInfoList)){
+        if (CollUtil.isEmpty(bookInfoList)) {
             return WriterBookStatsRespDTO
                     .builder()
                     .totalBooks(0)
@@ -223,12 +262,12 @@ public class WriterBookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookI
         Long publishedChapters = bookChapterMapper.selectCount(
                 new LambdaQueryWrapper<BookChapter>()
                         .in(CollUtil.isNotEmpty(bookIds), BookChapter::getBookId, bookIds)
-                        .eq(BookChapter::getStatus, ChapterStatusEnum.PUBLISHED.getCode())
+                        .eq(BookChapter::getDisplayStatus, ChapterDisplayStatusEnum.PUBLISHED.getCode())
         );
         Long pendingAuditChapters = bookChapterMapper.selectCount(
                 new LambdaQueryWrapper<BookChapter>()
                         .in(CollUtil.isNotEmpty(bookIds), BookChapter::getBookId, bookIds)
-                        .eq(BookChapter::getStatus, ChapterStatusEnum.AUDITING.getCode())
+                        .in(BookChapter::getAuditStatus, ChapterAuditStatusEnum.PUBLISH_AUDIT.getCode(), ChapterAuditStatusEnum.UPDATE_AUDIT.getCode())
         );
 
         return WriterBookStatsRespDTO
@@ -240,9 +279,24 @@ public class WriterBookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookI
                 .totalWordCount(totalWordCount)
                 .build();
 
-
     }
 
+    /**
+     * 解析标签字符串 (支持逗号分隔与 JSON 数组格式)
+     */
+    private List<String> parseTags(String tagsStr) {
+        if (!StringUtils.hasText(tagsStr)) {
+            return Collections.emptyList();
+        }
+        String t = tagsStr.trim();
+        if (t.startsWith("[") && t.endsWith("]")) {
+            try {
+                return JSONUtil.toList(t, String.class);
+            } catch (Exception ignored) {
+            }
+        }
+        return List.of(t.split(","));
+    }
 
     /**
      * 获取当前登录用户的作家
@@ -281,9 +335,4 @@ public class WriterBookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookI
         return book;
     }
 
-
 }
-
-
-
-

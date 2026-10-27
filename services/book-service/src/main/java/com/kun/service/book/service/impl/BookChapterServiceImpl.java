@@ -8,13 +8,11 @@ import com.kun.api.client.UserFeignClient;
 import com.kun.api.dto.user.UserAssetsUpdateDTO;
 import com.kun.api.dto.user.UserDTO;
 import com.kun.common.core.context.UserContextHolder;
-import com.kun.common.core.enums.AssetChangeTypeEnum;
-import com.kun.common.core.enums.BookOpStatusEnum;
-import com.kun.common.core.enums.ChapterChargeEnum;
-import com.kun.common.core.enums.ResultCode;
+import com.kun.common.core.enums.*;
 import com.kun.common.core.exception.BusinessException;
 import com.kun.common.core.result.Result;
 import com.kun.common.oss.template.OssTemplate;
+import com.kun.common.oss.util.ChapterPathUtils;
 import com.kun.common.redis.constant.RedisKeyConstants;
 import com.kun.common.redis.util.CacheUtil;
 import com.kun.service.book.domain.Author;
@@ -78,12 +76,14 @@ public class BookChapterServiceImpl extends ServiceImpl<BookChapterMapper, BookC
         chapterDetailRespDTO.setRequiredPoints(null);
         BookChapter preChapter = this.lambdaQuery()
                 .eq(BookChapter::getBookId, bookChapter.getBookId())
+                .eq(BookChapter::getDisplayStatus, ChapterDisplayStatusEnum.PUBLISHED.getCode())
                 .eq(BookChapter::getChapterIndex, bookChapter.getChapterIndex() - 1)
                 .select(BookChapter::getId)
                 .one();
 
         BookChapter nextChapter = this.lambdaQuery()
                 .eq(BookChapter::getBookId, bookChapter.getBookId())
+                .eq(BookChapter::getDisplayStatus, ChapterDisplayStatusEnum.PUBLISHED.getCode())
                 .eq(BookChapter::getChapterIndex, bookChapter.getChapterIndex() + 1)
                 .select(BookChapter::getId)
                 .one();
@@ -92,7 +92,7 @@ public class BookChapterServiceImpl extends ServiceImpl<BookChapterMapper, BookC
             chapterDetailRespDTO.setPrevChapterId(preChapter.getId());
         }
         if (nextChapter != null) {
-            chapterDetailRespDTO.setPrevChapterId(nextChapter.getId());
+            chapterDetailRespDTO.setNextChapterId(nextChapter.getId());
         }
 
         if (Objects.equals(bookChapter.getIsCharge(), ChapterChargeEnum.CHARGE.getCode())) {
@@ -109,15 +109,13 @@ public class BookChapterServiceImpl extends ServiceImpl<BookChapterMapper, BookC
                 chapterDetailRespDTO.setRequiredPoints(bookChapter.getRequiredPoints());
                 return chapterDetailRespDTO;
             } else {
-                chapterDetailRespDTO.setIsLocked(true);
+                chapterDetailRespDTO.setIsLocked(false);
             }
+        } else {
+            chapterDetailRespDTO.setIsLocked(false);
         }
-        String content = null;
-        try {
-            content = ossTemplate.readChapterContent(bookChapter.getOssPath());
-        } catch (Exception e) {
-            throw new BusinessException(ResultCode.OSS_CONTENT_FETCH_FAIL);
-        }
+        String content = ossTemplate.readChapterContent(ChapterPathUtils.toPublishPath(bookChapter.getOssPath()));
+
         if (StrUtil.isBlank(content)) {
             throw new BusinessException(ResultCode.OSS_CONTENT_FETCH_FAIL);
         }
@@ -141,7 +139,7 @@ public class BookChapterServiceImpl extends ServiceImpl<BookChapterMapper, BookC
         if (bookChapter == null || !bookChapter.getBookId().equals(bookId)) {
             throw new BusinessException(ResultCode.CHAPTER_NOT_FOUND);
         }
-        if(bookChapter.getIsCharge().equals(ChapterChargeEnum.FREE.getCode())){
+        if (bookChapter.getIsCharge().equals(ChapterChargeEnum.FREE.getCode())) {
             throw new BusinessException(ResultCode.CHAPTER_IS_FREE);
 
         }
@@ -191,7 +189,9 @@ public class BookChapterServiceImpl extends ServiceImpl<BookChapterMapper, BookC
             if (!sortOrder.equals("ASC") && !sortOrder.equals("DESC")) {
                 throw new BusinessException(ResultCode.PARAM_INVALID);
             }
-            List<BookChapter> bookChapterList = this.lambdaQuery().eq(BookChapter::getBookId, bookInfo.getId())
+            List<BookChapter> bookChapterList = this.lambdaQuery()
+                    .eq(BookChapter::getBookId, bookInfo.getId())
+                    .eq(BookChapter::getDisplayStatus, ChapterDisplayStatusEnum.PUBLISHED.getCode())
                     .orderBy(true, sortOrder.equals("ASC"), BookChapter::getChapterIndex)
                     .list();
             return BeanUtil.copyToList(bookChapterList, ChapterListRespDTO.class);

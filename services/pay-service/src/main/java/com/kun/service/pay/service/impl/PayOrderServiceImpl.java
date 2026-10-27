@@ -6,13 +6,13 @@ import cn.hutool.json.JSONUtil;
 import com.alipay.api.AlipayApiException;
 import com.alipay.api.AlipayClient;
 import com.alipay.api.domain.AlipayTradeCloseModel;
-import com.alipay.api.domain.AlipayTradePagePayModel;
+import com.alipay.api.domain.AlipayTradePrecreateModel;
 import com.alipay.api.domain.AlipayTradeQueryModel;
 import com.alipay.api.request.AlipayTradeCloseRequest;
-import com.alipay.api.request.AlipayTradePagePayRequest;
+import com.alipay.api.request.AlipayTradePrecreateRequest;
 import com.alipay.api.request.AlipayTradeQueryRequest;
 import com.alipay.api.response.AlipayTradeCloseResponse;
-import com.alipay.api.response.AlipayTradePagePayResponse;
+import com.alipay.api.response.AlipayTradePrecreateResponse;
 import com.alipay.api.response.AlipayTradeQueryResponse;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -148,53 +148,61 @@ public class PayOrderServiceImpl extends ServiceImpl<PayOrderMapper, PayOrder>
                 log.info("用户复用已有未支付订单, orderNo: {}", orderNo);
             }
 
-            // 4. 构造支付宝电脑网站支付请求
-            AlipayTradePagePayRequest request = new AlipayTradePagePayRequest();
-            AlipayTradePagePayModel model = new AlipayTradePagePayModel();
-
-            request.setReturnUrl(alipayProperties.getReturnUrl());
-            request.setNotifyUrl(alipayProperties.getNotifyUrl());
-
-            model.setOutTradeNo(orderNo);
-
-            // 设置订单总金额 (分 -> 元)
+            // 4. 构造支付宝电脑网站支付与扫码支付请求
             BigDecimal amountInYuan = BigDecimal.valueOf(rechargeSku.getActualPrice())
                     .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
-            model.setTotalAmount(amountInYuan.toString());
-            model.setSubject(rechargeSku.getName());
-            model.setProductCode("FAST_INSTANT_TRADE_PAY");
+
+            String cleanSubject = rechargeSku.getName();
+            if (cleanSubject != null) {
+                // 清洗特殊字符，避免包含 + 等符号导致网关验签或 URL 解析失败
+                cleanSubject = cleanSubject.replace("+", "加").replaceAll("[^a-zA-Z0-9\\u4e00-\\u9fa5\\s]", "").trim();
+            }
+            if (!StringUtils.hasText(cleanSubject)) {
+                cleanSubject = "充值套餐";
+            }
 
             long remainSeconds = Duration.between(LocalDateTime.now(), payOrder.getExpireTime()).getSeconds();
             int safeExpireSeconds = Math.max(60, (int) remainSeconds); // 至少留 1 分钟
-            model.setTimeoutExpress((safeExpireSeconds / 60 + 1) + "m");
 
-            request.setBizModel(model);
+            OrderCreateRespDTO respDTO = new OrderCreateRespDTO();
+            respDTO.setOrderNo(orderNo);
+            respDTO.setOrderAmount(payOrder.getOrderAmount());
+            respDTO.setPayChannel(payChannel);
+            respDTO.setExpireTime(payOrder.getExpireTime());
+            respDTO.setExpireSecond(safeExpireSeconds);
 
-            OrderCreateRespDTO respDTO;
+            // 4. 构造支付宝当面付扫码支付请求 (直接生成二维码供用户扫码支付)
+            Map<String, String> payParams = new HashMap<>();
             try {
-                // 调用 SDK 生成 PC 端 HTML 表单
-                AlipayTradePagePayResponse response = alipayClient.pageExecute(request);
-                if (!response.isSuccess()) {
-                    throw new BusinessException(ResultCode.ORDER_CREATE_FAILED);
+                AlipayTradePrecreateRequest precreateReq = new AlipayTradePrecreateRequest();
+                AlipayTradePrecreateModel precreateModel = new AlipayTradePrecreateModel();
+                precreateModel.setOutTradeNo(orderNo);
+                precreateModel.setTotalAmount(amountInYuan.toString());
+                precreateModel.setSubject(cleanSubject);
+                precreateReq.setBizModel(precreateModel);
+                if (StringUtils.hasText(alipayProperties.getNotifyUrl())) {
+                    precreateReq.setNotifyUrl(alipayProperties.getNotifyUrl());
                 }
-                String formHtml = response.getBody();
-
-                // 组装响应 DTO 返回给前端
-                respDTO = new OrderCreateRespDTO();
-                respDTO.setOrderNo(orderNo);
-                respDTO.setOrderAmount(payOrder.getOrderAmount());
-                respDTO.setPayChannel(payChannel);
-                respDTO.setExpireTime(payOrder.getExpireTime());
-                respDTO.setExpireSecond(safeExpireSeconds); // 真实的剩余倒计时
-
-                Map<String, String> payParams = new HashMap<>();
-                payParams.put("form", formHtml);
-                respDTO.setPayParams(payParams);
-
-            } catch (AlipayApiException e) {
-                log.error("调用支付宝电脑网站支付接口异常, orderNo={}", orderNo, e);
-                throw new BusinessException(ResultCode.ORDER_CREATE_FAILED);
+                AlipayTradePrecreateResponse precreateResp = alipayClient.execute(precreateReq);
+                if ((precreateResp == null || !precreateResp.isSuccess()) && StringUtils.hasText(precreateReq.getNotifyUrl())) {
+                    log.warn("带 notifyUrl 生成预下单失败: {}, 尝试移除 notifyUrl 再次调用", precreateResp != null ? precreateResp.getSubMsg() : "null");
+                    precreateReq.setNotifyUrl(null);
+                    precreateResp = alipayClient.execute(precreateReq);
+                }
+                if (precreateResp != null && precreateResp.isSuccess()) {
+                    payParams.put("qrCode", precreateResp.getQrCode());
+                    log.info("生成支付宝当面付预下单二维码成功, orderNo={}, qrCode={}", orderNo, precreateResp.getQrCode());
+                } else {
+                    log.error("生成支付宝当面付预下单二维码失败, orderNo={}, subMsg={}", orderNo, precreateResp != null ? precreateResp.getSubMsg() : "null");
+                    throw new BusinessException(ResultCode.ORDER_CREATE_FAILED, "调用支付宝支付通道失败: " + (precreateResp != null ? precreateResp.getSubMsg() : ""));
+                }
+            } catch (BusinessException e) {
+                throw e;
+            } catch (Exception e) {
+                log.error("调用支付宝当面付预下单异常, orderNo={}", orderNo, e);
+                throw new BusinessException(ResultCode.ORDER_CREATE_FAILED, "调用支付宝支付通道异常");
             }
+            respDTO.setPayParams(payParams);
 
             // -------------------------------------------------------------
             // 【修复 2】：只有新创建的订单，才发送延迟关单消息！
@@ -296,6 +304,10 @@ public class PayOrderServiceImpl extends ServiceImpl<PayOrderMapper, PayOrder>
             PayOrder payOrder = this.lambdaQuery()
                     .eq(PayOrder::getOrderNo, orderNo)
                     .one();
+            if (payOrder == null) {
+                log.warn("关单失败，订单不存在, orderNo={}", orderNo);
+                return;
+            }
             // 如果已经不是待支付状态（已支付/已取消），直接幂等返回
             if (!OrderStatusEnum.PENDING.getCode().equals(payOrder.getOrderStatus())) {
                 log.info("订单已处于终态，无需关单, orderNo={}, status={}", orderNo, payOrder.getOrderStatus());

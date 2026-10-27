@@ -54,13 +54,7 @@ public class CommentInfoController {
         return Result.success(commentLikeRespDTO);
     }
 
-    @DeleteMapping("/{commentId}")
-    public Result<Void> deleteComment(@PathVariable("commentId") Long commentId) {
-        commentInfoService.deleteComment(commentId);
 
-        return Result.success();
-
-    }
 
 
 }

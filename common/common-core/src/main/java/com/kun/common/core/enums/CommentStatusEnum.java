@@ -9,10 +9,8 @@ import lombok.Getter;
 @Getter
 @AllArgsConstructor
 public enum CommentStatusEnum {
-    AUDITING(0, "待审核"),
     NORMAL(1, "正常展示"),
-    DELETED(2, "用户/管理员删除"),
-    BANNED(3, "违规下架");
+    BANNED(2, "违规下架");
 
     private final Integer code;
     private final String description;

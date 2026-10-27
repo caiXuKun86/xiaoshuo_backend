@@ -23,11 +23,14 @@ public class UserLoginReqDTO implements Serializable {
      */
     private String password;
 
+    /**
+     * 客户端类型 (user_web, writer_web, admin_web, app 等，未传默认 user_web)
+     */
+    private String clientType;
 
     /**
      * 人机校验通过凭据
      */
     private String captchaTicket;
-
 
 }

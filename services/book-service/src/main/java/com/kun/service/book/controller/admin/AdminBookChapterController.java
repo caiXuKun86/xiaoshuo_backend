@@ -28,14 +28,14 @@ public class AdminBookChapterController {
     }
 
     @GetMapping("/{chapterId}")
-    public Result<AdminChapterDetailRespDTO> queryChapterDetail(@PathVariable Long chapterId) {
-        AdminChapterDetailRespDTO chapterDetailRespDTO = bookChapterService.queryChapterDetail(chapterId);
+    public Result<AdminChapterDetailRespDTO> queryChapterDetail(@PathVariable Long chapterId, @RequestParam(required = false, defaultValue = "update") String type) {
+        AdminChapterDetailRespDTO chapterDetailRespDTO = bookChapterService.queryChapterDetail(chapterId,type);
         return Result.success(chapterDetailRespDTO);
     }
 
     @PatchMapping("/{chapterId}/status")
-    public Result<Void> patchChapterStatus(@PathVariable Long chapterId,Integer status) {
-        bookChapterService.patchChapterStatus(chapterId,status);
+    public Result<Void> patchChapterStatus(@PathVariable Long chapterId, Integer status) {
+        bookChapterService.patchChapterStatus(chapterId, status);
         return Result.success();
     }
 
@@ -44,8 +44,9 @@ public class AdminBookChapterController {
         AdminChapterBatchSetChargeRespDTO chapterBatchSetChargeRespDTO = bookChapterService.setChapterChargeBatch(chapterBatchSetChargeReqDTO);
         return Result.success(chapterBatchSetChargeRespDTO);
     }
+
     @DeleteMapping("/{chapterId}")
-    public Result<Void> deleteChapter(@PathVariable Long chapterId){
+    public Result<Void> deleteChapter(@PathVariable Long chapterId) {
         bookChapterService.deleteChapter(chapterId);
         return Result.success();
 

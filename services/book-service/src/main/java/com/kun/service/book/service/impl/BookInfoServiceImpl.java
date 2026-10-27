@@ -63,13 +63,14 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo> i
     public PageResult<BookInfoPageRespDTO> queryBookInfoPage(BookInfoPageReqDTO reqDTO) {
         boolean enableCache = reqDTO.getPageNum() <= 5;
         String cacheKey = reqDTO.generateCacheKey();
-        String hashKey =String.format(RedisKeyConstants.CACHE_BOOK_PAGE,cacheKey);
+        String hashKey = String.format(RedisKeyConstants.CACHE_BOOK_PAGE, cacheKey);
 
         if (enableCache) {
 
             return cacheUtil.queryWithMutex(
                     hashKey,
-                    new TypeReference<PageResult<BookInfoPageRespDTO>>() {},
+                    new TypeReference<PageResult<BookInfoPageRespDTO>>() {
+                    },
                     () -> queryBookInfoPage2Db(reqDTO),
                     5L,
                     TimeUnit.MINUTES
@@ -93,12 +94,13 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo> i
         } else if (channelId != null && channelId > 0) {
             // 只选了一级频道 (例如男频/女频)，使用子查询匹配该频道下的所有子分类
             List<Long> childrenCategoryIds = categoryMapper.selectList(new LambdaQueryWrapper<Category>()
-                            .select(Category::getId)
-                            .eq(Category::getParentId, channelId)
-                    .eq(Category::getStatus, CategoryStatusEnum.SHOW)
+                    .select(Category::getId)
+                    .eq(Category::getParentId, channelId)
+                    .eq(Category::getStatus, CategoryStatusEnum.SHOW.getCode())
             ).stream().map(Category::getId).toList();
             // 只选了一级频道 (例如男频/女频)，使用子查询匹配该频道下的所有子分类
-            queryWrapper.in(CollUtil.isNotEmpty(childrenCategoryIds),BookInfo::getCategoryId, childrenCategoryIds);        }
+            queryWrapper.in(CollUtil.isNotEmpty(childrenCategoryIds), BookInfo::getCategoryId, childrenCategoryIds);
+        }
 
         // 3. 连载状态筛选
         if (bookStatus != null) {
@@ -139,7 +141,7 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo> i
             bookDetailQueryRespDTO.setUserInteract(new BookInfoDetailRespDTO.UserInteract(false, null, null));
             return bookDetailQueryRespDTO;
         }
-        Result<ShelfDTO> result = shelfFeignClient.getShelfDTO(id,userId);
+        Result<ShelfDTO> result = shelfFeignClient.getShelfDTO(id, userId);
         if (result == null || result.getCode() != 200 || result.getData() == null) {
             bookDetailQueryRespDTO.setUserInteract(new BookInfoDetailRespDTO.UserInteract(false, null, null));
             return bookDetailQueryRespDTO;
@@ -152,10 +154,6 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo> i
         bookDetailQueryRespDTO.setUserInteract(userInteract);
         return bookDetailQueryRespDTO;
     }
-
-
-
-
 
 
     @Override
@@ -236,7 +234,10 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo> i
         String rankCompletedKey = RedisKeyConstants.RANK_COMPLETED;
 
         Set<String> bookIds = stringRedisTemplate.opsForZSet().reverseRange(rankCompletedKey, 0, 4);
-        List<BookInfo> bookInfoList = this.listByIds(bookIds);
+        List<BookInfo> bookInfoList = Collections.emptyList();
+        if(CollUtil.isNotEmpty(bookIds)){
+            bookInfoList = this.listByIds(bookIds);
+        }
 
         AtomicInteger currentRank = new AtomicInteger(1);
         AtomicInteger finalCurrentRank1 = currentRank;
@@ -244,6 +245,7 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo> i
                 .map(bookInfo -> {
                     BookRankPageRespDTO dto = new BookRankPageRespDTO();
                     BeanUtils.copyProperties(bookInfo, dto);
+                    dto.setBookId(bookInfo.getId());
                     dto.setRank(finalCurrentRank1.getAndIncrement());
                     return dto;
                 })
@@ -252,13 +254,17 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo> i
         String newBookKey = RedisKeyConstants.RANK_NEW_BOOKS;
 
         bookIds = stringRedisTemplate.opsForZSet().reverseRange(newBookKey, 0, 4);
-        bookInfoList = this.listByIds(bookIds);
+        bookInfoList = Collections.emptyList();
+        if(CollUtil.isNotEmpty(bookIds)){
+            bookInfoList = this.listByIds(bookIds);
+        }
         currentRank = new AtomicInteger(1);
         AtomicInteger finalCurrentRank = currentRank;
         List<BookRankPageRespDTO> newBookList = bookInfoList.stream()
                 .map(bookInfo -> {
                     BookRankPageRespDTO dto = new BookRankPageRespDTO();
                     BeanUtils.copyProperties(bookInfo, dto);
+                    dto.setBookId(bookInfo.getId());
                     dto.setRank(finalCurrentRank.getAndIncrement());
                     return dto;
                 })

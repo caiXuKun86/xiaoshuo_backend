@@ -56,7 +56,8 @@ public class WriterChapterDetailRespDTO implements Serializable {
     /**
      * 状态
      */
-    private Integer status;
+    private Integer displayStatus;
+    private Integer auditStatus;
 
     /**
      * 发布时间

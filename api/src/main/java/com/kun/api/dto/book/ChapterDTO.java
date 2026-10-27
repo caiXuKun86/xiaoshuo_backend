@@ -44,6 +44,13 @@ public class ChapterDTO implements Serializable {
     @Schema(description = "正文在 OSS 的存储键路径")
     private String ossPath;
 
-    @Schema(description = "发布状态 (0:草稿 1:待审 2:已发布)")
-    private Integer status;
+    /**
+     * 对外可见状态
+     */
+    private Integer displayStatus;
+
+    /**
+     * 审核流水状态
+     */
+    private Integer auditStatus;
 }

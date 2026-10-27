@@ -5,14 +5,7 @@
 <mapper namespace="com.kun.service.comment.mapper.CommentInfoMapper">
 
 
-    <select id="countCommentStats"
-            resultType="com.kun.service.comment.dto.admin.resp.AdminCommentDashboardRespDTO">
-        SELECT COUNT(*) AS totalComments,
-               SUM(CASE WHEN status = #{auditCode} THEN 1 ELSE 0 END) AS auditingComments,
-               SUM(CASE WHEN comment_type = #{paragraphCode} THEN 1 ELSE 0 END) AS paragraphComments
-        FROM comment_info
 
-    </select>
 
 
 </mapper>

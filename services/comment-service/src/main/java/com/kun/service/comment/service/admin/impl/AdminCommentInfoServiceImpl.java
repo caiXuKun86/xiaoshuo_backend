@@ -2,24 +2,17 @@ package com.kun.service.comment.service.admin.impl;
 
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollUtil;
-import cn.hutool.core.util.ObjUtil;
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.kun.api.client.BookFeignClient;
-import com.kun.api.dto.book.BookDTO;
-import com.kun.api.dto.book.ChapterDTO;
-import com.kun.common.core.enums.*;
+import com.kun.common.core.enums.CommentStatusEnum;
+import com.kun.common.core.enums.ResultCode;
 import com.kun.common.core.exception.BusinessException;
-import com.kun.common.core.result.Result;
 import com.kun.common.database.page.PageResult;
 import com.kun.service.comment.domain.CommentInfo;
-import com.kun.service.comment.dto.admin.req.AdminCommentInfoBatchPatchStatusReqDTO;
 import com.kun.service.comment.dto.admin.req.AdminCommentInfoPageReqDTO;
-import com.kun.service.comment.dto.admin.resp.AdminCommentDashboardRespDTO;
-import com.kun.service.comment.dto.admin.resp.AdminCommentInfoBatchPatchStatusRespDTO;
 import com.kun.service.comment.dto.admin.resp.AdminCommentInfoDetailPageRespDTO;
 import com.kun.service.comment.dto.admin.resp.AdminCommentInfoPageRespDTO;
 import com.kun.service.comment.mapper.CommentInfoMapper;
@@ -59,7 +52,6 @@ public class AdminCommentInfoServiceImpl extends ServiceImpl<CommentInfoMapper, 
         String userNickName = reqDTO.getUserNickName();
         Long userId = reqDTO.getUserId();
 
-        checkBookAndChapter(bookId, chapterId);
         LambdaQueryWrapper<CommentInfo> queryWrapper = new LambdaQueryWrapper<>();
 
         queryWrapper.eq(bookId != null, CommentInfo::getBookId, reqDTO.getBookId())
@@ -110,39 +102,7 @@ public class AdminCommentInfoServiceImpl extends ServiceImpl<CommentInfoMapper, 
 
     }
 
-    @Override
-    public void patchCommentInfoStatus(Long commentId, Integer status) {
-        if (CommentStatusEnum.getByCode(status) == null) {
-            throw new BusinessException(ResultCode.PARAM_INVALID);
-        }
-        CommentInfo commentInfo = this.getById(commentId);
-        if (commentInfo == null) {
-            throw new BusinessException(ResultCode.COMMENT_NOT_FOUND);
-        }
-        boolean update = this.lambdaUpdate()
-                .set(CommentInfo::getId, commentId)
-                .set(CommentInfo::getStatus, status)
-                .update();
-        if (!update) {
-            throw new BusinessException(ResultCode.OPERATION_FAILED);
-        }
-    }
 
-    @Override
-    public AdminCommentInfoBatchPatchStatusRespDTO patchCommentInfoStatusBatch(AdminCommentInfoBatchPatchStatusReqDTO commentInfoBatchPatchStatusReqDTO) {
-
-        List<Long> commentIds = commentInfoBatchPatchStatusReqDTO.getCommentIds();
-        Integer status = commentInfoBatchPatchStatusReqDTO.getStatus();
-        if (CommentStatusEnum.getByCode(status) == null) {
-            throw new BusinessException(ResultCode.PARAM_INVALID);
-        }
-        int update = baseMapper.update(new LambdaUpdateWrapper<CommentInfo>()
-                .in(CommentInfo::getId, commentIds)
-                .eq(CommentInfo::getStatus, status)
-        );
-        return new AdminCommentInfoBatchPatchStatusRespDTO(update);
-
-    }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -153,7 +113,7 @@ public class AdminCommentInfoServiceImpl extends ServiceImpl<CommentInfoMapper, 
         }
         boolean update = this.lambdaUpdate()
                 .eq(CommentInfo::getId, commentId)
-                .set(CommentInfo::getStatus, CommentStatusEnum.DELETED.getCode())
+                .set(CommentInfo::getStatus, CommentStatusEnum.BANNED.getCode())
                 .update();
         if (!update) {
             throw new BusinessException(ResultCode.OPERATION_FAILED);
@@ -181,34 +141,8 @@ public class AdminCommentInfoServiceImpl extends ServiceImpl<CommentInfoMapper, 
         }
     }
 
-    @Override
-    public AdminCommentDashboardRespDTO queryCommentDashboard() {
-        return baseMapper.countCommentStats(0, 3);
-    }
 
-    private void checkBookAndChapter(Long bookId, Long chapterId) {
-        if (ObjUtil.hasNull(bookId, chapterId)) {
-            throw new BusinessException(ResultCode.PARAM_INVALID);
-        }
-        Result<BookDTO> bookResult = bookFeignClient.getBookById(bookId);
-        if (bookResult == null || bookResult.getCode() != 200 || bookResult.getData() == null) {
-            throw new BusinessException(ResultCode.UNAVAILABLE_SERVICE, "图书查找失败");
-        }
-        BookDTO bookDTO = bookResult.getData();
-        if (!bookDTO.getStatus().equals(BookOpStatusEnum.ON_SHELF.getCode())) {
-            throw new BusinessException(ResultCode.BOOK_NOT_FOUND);
-        }
-        if (chapterId != 0) {
-            Result<ChapterDTO> chapterResult = bookFeignClient.getChapterById(chapterId);
-            if (chapterResult == null || chapterResult.getCode() != 200 || chapterResult.getData() == null) {
-                throw new BusinessException(ResultCode.UNAVAILABLE_SERVICE, "章节查找失败");
-            }
-            ChapterDTO chapterDTO = chapterResult.getData();
-            if (!chapterDTO.getStatus().equals(ChapterStatusEnum.PUBLISHED.getCode())) {
-                throw new BusinessException(ResultCode.CHAPTER_NOT_FOUND);
-            }
-        }
-    }
+
 }
 
 

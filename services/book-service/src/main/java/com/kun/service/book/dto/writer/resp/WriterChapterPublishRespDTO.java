@@ -45,10 +45,9 @@ public class WriterChapterPublishRespDTO implements Serializable {
     private Integer requiredPoints;
 
 
-    /**
-     * 章节状态
-     */
-    private Integer status;
+
+    private Integer displayStatus;
+    private Integer auditStatus;
     /**
      * 发布时间
      */

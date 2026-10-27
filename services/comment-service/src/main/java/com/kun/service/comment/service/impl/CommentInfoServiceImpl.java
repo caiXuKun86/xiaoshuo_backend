@@ -6,6 +6,7 @@ import cn.hutool.core.util.ObjUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.kun.api.client.BookFeignClient;
@@ -31,14 +32,15 @@ import com.kun.service.comment.service.CommentParagraphStatService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.rocketmq.client.producer.DefaultMQProducer;
-import org.apache.rocketmq.client.producer.SendCallback;
 import org.apache.rocketmq.client.producer.SendResult;
+import org.apache.rocketmq.client.producer.SendStatus;
 import org.apache.rocketmq.common.message.Message;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -95,11 +97,16 @@ public class CommentInfoServiceImpl extends ServiceImpl<CommentInfoMapper, Comme
             return PageResult.empty();
         }
 
-        List<CommentLike> commentLikes = commentLikeMapper.selectList(new LambdaQueryWrapper<CommentLike>()
-                .eq(CommentLike::getUserId, userId)
-                .in(CommentLike::getCommentId, rootIds)
-                .eq(CommentLike::getStatus, 1));
-        Map<Long, Integer> commentLikeMap = commentLikes.stream().collect(Collectors.toMap(CommentLike::getCommentId, CommentLike::getStatus));
+        final Map<Long, Integer> commentLikeMap;
+        if (userId != null) {
+            List<CommentLike> commentLikes = commentLikeMapper.selectList(new LambdaQueryWrapper<CommentLike>()
+                    .eq(CommentLike::getUserId, userId)
+                    .in(CommentLike::getCommentId, rootIds)
+                    .eq(CommentLike::getStatus, 1));
+            commentLikeMap = commentLikes.stream().collect(Collectors.toMap(CommentLike::getCommentId, CommentLike::getStatus));
+        } else {
+            commentLikeMap = Collections.emptyMap();
+        }
 
 
         return PageResult.of(page, commentInfo -> {
@@ -128,7 +135,7 @@ public class CommentInfoServiceImpl extends ServiceImpl<CommentInfoMapper, Comme
         if (CommentTypeEnum.getByCode(commentType) == null) {
             throw new BusinessException(ResultCode.PARAM_INVALID, "评论类型无效");
         }
-        if (commentType.equals(CommentTypeEnum.BOOK.getCode()) && (commentType != 0 || paragraphIndex != 0)) {
+        if (commentType.equals(CommentTypeEnum.BOOK.getCode()) && (chapterId != 0 || paragraphIndex != 0)) {
             throw new BusinessException(ResultCode.PARAM_INVALID, "评论类型无效");
         }
         if (commentType.equals(CommentTypeEnum.CHAPTER.getCode()) && paragraphIndex != 0) {
@@ -193,12 +200,20 @@ public class CommentInfoServiceImpl extends ServiceImpl<CommentInfoMapper, Comme
         List<CommentInfo> records = page.getRecords();
 
         List<Long> repliesIds = records.stream().map(CommentInfo::getId).toList();
+        if (CollUtil.isEmpty(repliesIds)) {
+            return PageResult.empty();
+        }
 
-        List<CommentLike> commentLikes = commentLikeMapper.selectList(new LambdaQueryWrapper<CommentLike>()
-                .eq(CommentLike::getUserId, userId)
-                .in(CommentLike::getCommentId, repliesIds)
-                .eq(CommentLike::getStatus, 1));
-        Map<Long, Integer> commentLikeMap = commentLikes.stream().collect(Collectors.toMap(CommentLike::getCommentId, CommentLike::getStatus));
+        final Map<Long, Integer> commentLikeMap;
+        if (userId != null) {
+            List<CommentLike> commentLikes = commentLikeMapper.selectList(new LambdaQueryWrapper<CommentLike>()
+                    .eq(CommentLike::getUserId, userId)
+                    .in(CommentLike::getCommentId, repliesIds)
+                    .eq(CommentLike::getStatus, 1));
+            commentLikeMap = commentLikes.stream().collect(Collectors.toMap(CommentLike::getCommentId, CommentLike::getStatus));
+        } else {
+            commentLikeMap = Collections.emptyMap();
+        }
 
         return PageResult.of(page, commentInfo -> {
             CommentRepliesPageRespDTO dto = new CommentRepliesPageRespDTO();
@@ -253,7 +268,7 @@ public class CommentInfoServiceImpl extends ServiceImpl<CommentInfoMapper, Comme
 
         Result<UserDTO> result = userFeignClient.getUserById(userId);
         if (result == null || result.getCode() != 200 || result.getData() == null) {
-            throw new BusinessException(ResultCode.UNAVAILABLE_SERVICE,"用户信息查找失败");
+            throw new BusinessException(ResultCode.UNAVAILABLE_SERVICE, "用户信息查找失败");
         }
         UserDTO userDTO = result.getData();
 
@@ -271,6 +286,7 @@ public class CommentInfoServiceImpl extends ServiceImpl<CommentInfoMapper, Comme
         commentInfo.setChapterId(rootComment.getChapterId());
         commentInfo.setCommentType(CommentTypeEnum.REPLY.getCode());
         commentInfo.setParagraphIndex(rootComment.getParagraphIndex());
+        commentInfo.setReplyToUserId(replyTarget.getUserId());
         commentInfo.setReplyToNickname(replyTarget.getUserNickname());
         commentInfo.setLikeCount(0);
 
@@ -311,7 +327,6 @@ public class CommentInfoServiceImpl extends ServiceImpl<CommentInfoMapper, Comme
         Long chapterId = reqDTO.getChapterId();
         Integer paragraphIndex = reqDTO.getParagraphIndex();
 
-
         LambdaQueryWrapper<CommentInfo> queryWrapper = new LambdaQueryWrapper<>();
         queryWrapper
                 .eq(CommentInfo::getChapterId, chapterId)
@@ -330,12 +345,20 @@ public class CommentInfoServiceImpl extends ServiceImpl<CommentInfoMapper, Comme
         List<CommentInfo> records = page.getRecords();
 
         List<Long> commentIds = records.stream().map(CommentInfo::getId).toList();
+        if (CollUtil.isEmpty(commentIds)) {
+            return PageResult.empty();
+        }
 
-        List<CommentLike> commentLikes = commentLikeMapper.selectList(new LambdaQueryWrapper<CommentLike>()
-                .eq(CommentLike::getUserId, userId)
-                .in(CommentLike::getCommentId, commentIds)
-                .eq(CommentLike::getStatus, 1));
-        Map<Long, Integer> commentLikeMap = commentLikes.stream().collect(Collectors.toMap(CommentLike::getCommentId, CommentLike::getStatus));
+        final Map<Long, Integer> commentLikeMap;
+        if (userId != null) {
+            List<CommentLike> commentLikes = commentLikeMapper.selectList(new LambdaQueryWrapper<CommentLike>()
+                    .eq(CommentLike::getUserId, userId)
+                    .in(CommentLike::getCommentId, commentIds)
+                    .eq(CommentLike::getStatus, 1));
+            commentLikeMap = commentLikes.stream().collect(Collectors.toMap(CommentLike::getCommentId, CommentLike::getStatus));
+        } else {
+            commentLikeMap = Collections.emptyMap();
+        }
 
         return PageResult.of(page, commentInfo -> {
 
@@ -360,14 +383,14 @@ public class CommentInfoServiceImpl extends ServiceImpl<CommentInfoMapper, Comme
         }
         String setKey = String.format(RedisKeyConstants.COMMENT_LIKE_SET_PREFIX, commentId);
         String hashKey = String.format(RedisKeyConstants.COMMENT_LIKES_COUNT_PREFIX);
-        Boolean isLiked = stringRedisTemplate.opsForSet().isMember(setKey, userId);
-        Object likedCount = stringRedisTemplate.opsForHash().get(hashKey, commentId);
+        Boolean isLiked = stringRedisTemplate.opsForSet().isMember(setKey, userId.toString());
+        Object likedCount = stringRedisTemplate.opsForHash().get(hashKey, commentId.toString());
 
         if (action == 1 && isLiked || action == 0 && !isLiked) {
             return CommentLikeRespDTO.builder()
                     .commentId(commentId)
                     .isLiked(isLiked)
-                    .currentLikeCount(Integer.valueOf(likedCount.toString()))
+                    .currentLikeCount(likedCount != null ? Integer.parseInt(likedCount.toString()) : 0)
                     .build();
 
         }
@@ -378,7 +401,7 @@ public class CommentInfoServiceImpl extends ServiceImpl<CommentInfoMapper, Comme
             commentLikeRespDTO = CommentLikeRespDTO.builder()
                     .commentId(commentId)
                     .isLiked(true)
-                    .currentLikeCount(Integer.valueOf(likedCount.toString()) + 1)
+                    .currentLikeCount(likedCount != null ? Integer.parseInt(likedCount.toString()) + 1 : 1)
                     .build();
 
         } else {
@@ -387,80 +410,35 @@ public class CommentInfoServiceImpl extends ServiceImpl<CommentInfoMapper, Comme
             commentLikeRespDTO = CommentLikeRespDTO.builder()
                     .commentId(commentId)
                     .isLiked(false)
-                    .currentLikeCount(Integer.valueOf(likedCount.toString()) - 1)
+                    .currentLikeCount(likedCount != null ? Integer.parseInt(likedCount.toString()) - 1 : 0)
                     .build();
         }
 
-        CommentLikeUpdateEvent event = new CommentLikeUpdateEvent(null,userId, commentId, action, System.currentTimeMillis());
-        Message message=new Message("comment-topic","tag-commentLike-update", JSONUtil.toJsonStr(event).getBytes());
+        CommentLikeUpdateEvent event = new CommentLikeUpdateEvent(IdWorker.getId(), userId, commentId, action, System.currentTimeMillis());
+        Message message = new Message("comment-topic", "tag-commentLike-update", JSONUtil.toJsonStr(event).getBytes());
         try {
-            defaultMQProducer.send(message, new SendCallback() {
-                @Override
-                public void onSuccess(SendResult sendResult) {
-
-                }
-
-                @Override
-                public void onException(Throwable e) {
-                    log.error("mq消息发送失败{}",e.getMessage());
-                }
-            });
+            SendResult sendResult = defaultMQProducer.send(message, 2000);
+            if (sendResult.getSendStatus() != SendStatus.SEND_OK) {
+                log.error("RocketMQ 发送状态异常: {}", sendResult.getSendStatus());
+                throw new BusinessException(ResultCode.UNAVAILABLE_SERVICE, "评分服务繁忙，请稍后重试");
+            }
         } catch (Exception e) {
-            log.error("mq消息发送失败{}",e.getMessage());
+            log.error("MQ 消息发送失败，触发打分事务回滚, error: {}", e.getMessage());
+            // 关键点：抛出业务异常，让数据库的 this.save(newRating) 自动回滚！
+            throw new BusinessException(ResultCode.UNAVAILABLE_SERVICE, "评分服务繁忙，请稍后重试");
         }
         return commentLikeRespDTO;
     }
 
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void deleteComment(Long commentId) {
-        CommentInfo commentInfo = this.getById(commentId);
-        if (commentInfo == null || commentInfo.getStatus().equals(CommentStatusEnum.NORMAL.getCode())) {
-            throw new BusinessException(ResultCode.COMMENT_NOT_FOUND);
-        }
-        Long userId = UserContextHolder.getUserId();
-        if (!commentInfo.getUserId().equals(userId)) {
-            throw new BusinessException(ResultCode.COMMENT_CANNOT_OP);
-        }
-        boolean update = this.lambdaUpdate()
-                .eq(CommentInfo::getId, commentId)
-                .set(CommentInfo::getStatus, CommentStatusEnum.DELETED.getCode())
-                .update();
-        if (!update) {
-            throw new BusinessException(ResultCode.OPERATION_FAILED);
-        }
-        if (commentInfo.getRootId() != 0) {
-            //rootId 回复数量+1
-            boolean update1 = this.lambdaUpdate()
-                    .setSql("reply_count = reply_count - 1")
-                    .eq(CommentInfo::getId, commentInfo.getRootId())
-                    .update();
-            if (!update1) {
-                throw new BusinessException(ResultCode.OPERATION_FAILED);
-            }
-        }
-        // 若回复的是段落评论吐槽，同样递增该段落气泡统计
-        if (Integer.valueOf(3).equals(commentInfo.getCommentType())
-                && commentInfo.getParagraphIndex() != null
-                && commentInfo.getParagraphIndex() > 0) {
-            commentParagraphStatService.incrParagraphCommentCount(
-                    commentInfo.getBookId(),
-                    commentInfo.getChapterId(),
-                    commentInfo.getParagraphIndex(),
-                    false
-            );
-        }
 
-
-    }
 
     private void checkBookAndChapter(Long bookId, Long chapterId) {
-        if (ObjUtil.hasNull(bookId, chapterId)) {
+        if (ObjUtil.hasNull(bookId)) {
             throw new BusinessException(ResultCode.PARAM_INVALID);
         }
         Result<BookDTO> bookResult = bookFeignClient.getBookById(bookId);
         if (bookResult == null || bookResult.getCode() != 200 || bookResult.getData() == null) {
-            throw new BusinessException(ResultCode.UNAVAILABLE_SERVICE,"图书查找失败");
+            throw new BusinessException(ResultCode.UNAVAILABLE_SERVICE, "图书查找失败");
         }
         BookDTO bookDTO = bookResult.getData();
         if (!bookDTO.getStatus().equals(BookOpStatusEnum.ON_SHELF.getCode())) {
@@ -469,10 +447,10 @@ public class CommentInfoServiceImpl extends ServiceImpl<CommentInfoMapper, Comme
         if (chapterId != 0) {
             Result<ChapterDTO> chapterResult = bookFeignClient.getChapterById(chapterId);
             if (chapterResult == null || chapterResult.getCode() != 200 || chapterResult.getData() == null) {
-                throw new BusinessException(ResultCode.UNAVAILABLE_SERVICE,"章节查找失败");
+                throw new BusinessException(ResultCode.UNAVAILABLE_SERVICE, "章节查找失败");
             }
             ChapterDTO chapterDTO = chapterResult.getData();
-            if (!chapterDTO.getStatus().equals(ChapterStatusEnum.PUBLISHED.getCode())) {
+            if (!chapterDTO.getDisplayStatus().equals(ChapterDisplayStatusEnum.PUBLISHED.getCode())) {
                 throw new BusinessException(ResultCode.CHAPTER_NOT_FOUND);
             }
         }

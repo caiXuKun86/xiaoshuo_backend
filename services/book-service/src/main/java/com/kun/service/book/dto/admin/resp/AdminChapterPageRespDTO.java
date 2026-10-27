@@ -51,9 +51,14 @@ public class AdminChapterPageRespDTO implements Serializable {
     private Integer requiredPoints;
 
     /**
-     * 章节状态
+     * 对外可见状态
      */
-    private Integer status;
+    private Integer displayStatus;
+
+    /**
+     * 审核流水状态
+     */
+    private Integer auditStatus;
     /**
      * 发布时间
      */

@@ -19,7 +19,7 @@ public class BookChapterController {
     private final BookChapterService bookChapterService;
 
 
-    @GetMapping("/{bookId}/list")
+    @GetMapping(value = {"/{bookId}/list", "/{bookId}/catalog"})
     public Result<List<ChapterListRespDTO>> queryBookChapterList(@PathVariable("bookId") Long bookId, @RequestParam(name = "sortOrder", required = false, defaultValue = "ASC") String sortOrder) {
         List<ChapterListRespDTO> bookCatalogQueryRespDTO = bookChapterService.queryBookChapterList(bookId, sortOrder);
         return Result.success(bookCatalogQueryRespDTO);

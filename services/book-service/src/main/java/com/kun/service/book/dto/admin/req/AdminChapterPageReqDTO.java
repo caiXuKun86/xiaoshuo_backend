@@ -11,9 +11,14 @@ public class AdminChapterPageReqDTO extends com.kun.common.database.page.PageReq
 
 
     /**
-     * 状态
+     * 对外可见状态
      */
-    private Integer status;
+    private Integer displayStatus;
+
+    /**
+     * 审核流水状态
+     */
+    private Integer auditStatus;
     /**
      * 是否收费
      */

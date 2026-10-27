@@ -37,4 +37,6 @@ public interface BookFeignClient {
      */
     @GetMapping("/inner/book/chapter/{chapterId}")
     Result<ChapterDTO> getChapterById(@PathVariable("chapterId") Long chapterId);
+
+
 }

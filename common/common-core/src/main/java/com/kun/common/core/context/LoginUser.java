@@ -32,6 +32,11 @@ public class LoginUser implements Serializable {
      */
     private String role;
 
+    /**
+     * 客户端类型 (user_web / writer_web / admin_web / app)
+     */
+    private String clientType;
+
 
 
 

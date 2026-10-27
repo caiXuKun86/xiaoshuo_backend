@@ -26,6 +26,46 @@ public interface SecurityConstants {
      */
     String HEADER_USER_ROLE = "X-User-Role";
 
+    /**
+     * 客户端类型请求头 (user_web, writer_web, admin_web, app 等)
+     */
+    String HEADER_CLIENT_TYPE = "X-Client-Type";
+
+    /**
+     * 默认客户端类型 (读者 Web 端)
+     */
+    String DEFAULT_CLIENT_TYPE = "user_web";
+
+    /**
+     * 作家客户端类型
+     */
+    String WRITER_CLIENT_TYPE = "writer_web";
+
+    /**
+     * 管理后台客户端类型
+     */
+    String ADMIN_CLIENT_TYPE = "admin_web";
+
+    /**
+     * 用户访问令牌 Key 模板: user:token:{clientType}:{userId}
+     */
+    String REDIS_USER_TOKEN_KEY_FORMAT = "user:token:%s:%s";
+
+    /**
+     * 用户双 Token 刷新凭据 Key 模板: user:refresh_token:{clientType}:{userId}
+     */
+    String REDIS_USER_REFRESH_TOKEN_KEY_FORMAT = "user:refresh_token:%s:%s";
+
+    /**
+     * 用户全端访问令牌 Key 匹配通配符: user:token:*:{userId}
+     */
+    String REDIS_USER_ALL_TOKEN_PATTERN = "user:token:*:%s";
+
+    /**
+     * 用户全端双 Token 刷新凭据匹配通配符: user:refresh_token:*:{userId}
+     */
+    String REDIS_USER_ALL_REFRESH_TOKEN_PATTERN = "user:refresh_token:*:%s";
+
 
     /**
      * 全链路日志追踪 ID 请求头

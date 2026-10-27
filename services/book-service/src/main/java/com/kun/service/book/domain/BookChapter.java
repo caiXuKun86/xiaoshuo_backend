@@ -66,9 +66,14 @@ public class BookChapter extends BaseEntity {
     private String ossPath;
 
     /**
-     * 发布状态 (0:草稿 1:待审 2:已发布)
+     * 对外可见状态
      */
-    private Integer status;
+    private Integer displayStatus;
+
+    /**
+     * 审核流水状态
+     */
+    private Integer auditStatus;
 
     /**
      * 发布生效时间 (支持定时发布)

@@ -40,5 +40,14 @@ public class BookRatingDetailRespDTO implements Serializable {
     private BigDecimal twoStarPercent;
     private BigDecimal oneStarPercent;
 
+    /**
+     * 当前登录用户是否已评分
+     */
+    private Boolean hasRated;
+
+    /**
+     * 当前登录用户的评分 (1-5)
+     */
+    private Integer userScore;
 }
 

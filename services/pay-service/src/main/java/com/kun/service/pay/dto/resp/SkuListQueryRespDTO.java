@@ -27,6 +27,7 @@ public class SkuListQueryRespDTO implements Serializable {
         /**
          * 套餐主键 ID
          */
+        private Long id;
         private Long skuId;
 
         /**
@@ -74,6 +75,7 @@ public class SkuListQueryRespDTO implements Serializable {
         /**
          * 套餐主键 ID
          */
+        private Long id;
         private Long skuId;
 
         /**

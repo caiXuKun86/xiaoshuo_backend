@@ -25,7 +25,6 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class UserController {
 
-
     private final UserService userService;
     private final OssTemplate ossTemplate;
 
@@ -79,6 +78,20 @@ public class UserController {
         return Result.success();
     }
 
+    @Operation(summary = "申请跨端 SSO 一次性凭证 Ticket", description = "当前登录端申请用于跳转目标端的一次性凭据，有效期 60 秒")
+    @PostMapping("/sso/ticket")
+    public Result<String> createSsoTicket() {
+        String ticket = userService.createSsoTicket();
+        return Result.success(ticket);
+    }
+
+    @Operation(summary = "通过 SSO Ticket 换取目标端独立 Token", description = "目标端使用 Ticket 兑换属于该端独立的 AccessToken 与 RefreshToken (实现真正的端会话隔离)")
+    @PostMapping("/sso/exchange")
+    public Result<UserLoginRespDTO> exchangeSsoTicket(@RequestBody SsoExchangeReqDTO reqDTO) {
+        UserLoginRespDTO respDTO = userService.exchangeSsoTicket(reqDTO);
+        return Result.success(respDTO);
+    }
+
     private static final long MAX_FILE_SIZE = 2 * 1024 * 1024; // 2MB
     private static final Set<String> ALLOWED_EXTENSIONS = Set.of(".jpg", ".jpeg", ".png", ".webp");
     private static final Set<String> ALLOWED_MIME_TYPES = Set.of("image/jpeg", "image/png", "image/webp");
@@ -107,10 +120,9 @@ public class UserController {
             return Result.fail("非法图片格式");
         }
         // 5. 规划 OSS 存储路径并上传
-        String objectName = "cover/" + UUID.randomUUID().toString().replace("-", "") + suffix;
+        String objectName = "avatar/" + UUID.randomUUID().toString().replace("-", "") + suffix;
         String fileUrl = ossTemplate.uploadFile(objectName, file.getInputStream());
         return Result.success(fileUrl);
     }
-
 
 }

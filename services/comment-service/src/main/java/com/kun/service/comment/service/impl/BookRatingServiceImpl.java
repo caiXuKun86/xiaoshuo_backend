@@ -19,8 +19,8 @@ import com.kun.service.comment.service.BookRatingService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.rocketmq.client.producer.DefaultMQProducer;
-import org.apache.rocketmq.client.producer.SendCallback;
 import org.apache.rocketmq.client.producer.SendResult;
+import org.apache.rocketmq.client.producer.SendStatus;
 import org.apache.rocketmq.common.message.Message;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
@@ -83,23 +83,20 @@ public class BookRatingServiceImpl extends ServiceImpl<BookRatingMapper, BookRat
             BookRatingUpdateEvent event = new BookRatingUpdateEvent(bookId, userId, score, System.currentTimeMillis());
 
             Message message = new Message("comment-topic", "tag-bookRating-update", JSONUtil.toJsonStr(event).getBytes());
+            // 3. 改为同步发送，超时设为 2000ms（或者捕获异常回滚）
             try {
-                defaultMQProducer.send(message, new SendCallback() {
-                    @Override
-                    public void onSuccess(SendResult sendResult) {
-
-                    }
-
-                    @Override
-                    public void onException(Throwable e) {
-                        log.error("mq消费发送失败,{}", e.getMessage());
-                    }
-                });
+                SendResult sendResult = defaultMQProducer.send(message, 2000);
+                if (sendResult.getSendStatus() != SendStatus.SEND_OK) {
+                    log.error("RocketMQ 发送状态异常: {}", sendResult.getSendStatus());
+                    throw new BusinessException(ResultCode.UNAVAILABLE_SERVICE, "评分服务繁忙，请稍后重试");
+                }
             } catch (Exception e) {
-                log.error("mq消费发送失败,{}", e.getMessage());
+                log.error("MQ 消息发送失败，触发打分事务回滚, error: {}", e.getMessage());
+                // 关键点：抛出业务异常，让数据库的 this.save(newRating) 自动回滚！
+                throw new BusinessException(ResultCode.UNAVAILABLE_SERVICE, "评分服务繁忙，请稍后重试");
             }
-            Integer ratingCount = bookDTO.getRatingCount();
-            Integer totalScore = bookDTO.getTotalScore();
+            int ratingCount = bookDTO.getRatingCount() != null ? bookDTO.getRatingCount() : 0;
+            int totalScore = bookDTO.getTotalScore() != null ? bookDTO.getTotalScore() : 0;
             latestScore = BigDecimal.valueOf(totalScore + score)
                     .divide(BigDecimal.valueOf(ratingCount + 1), 1, RoundingMode.HALF_UP);
         } finally {
@@ -119,32 +116,78 @@ public class BookRatingServiceImpl extends ServiceImpl<BookRatingMapper, BookRat
 
     @Override
     public BookRatingDetailRespDTO queryBookRatingDetail(Long bookId) {
-        List<BookRating> ratingList = this.list();
-        Map<Integer, List<BookRating>> collect = ratingList.stream().collect(Collectors.groupingBy(BookRating::getScore));
         Result<BookDTO> result = bookFeignClient.getBookById(bookId);
         if (result == null || result.getCode() != 200 || result.getData() == null) {
             throw new BusinessException(ResultCode.UNAVAILABLE_SERVICE, "图书查找失败");
         }
         BookDTO bookDTO = result.getData();
+
+        List<BookRating> ratingList = this.lambdaQuery()
+                .eq(BookRating::getBookId, bookId)
+                .list();
+
         BookRatingDetailRespDTO respDTO = new BookRatingDetailRespDTO();
         respDTO.setBookId(bookId);
-        respDTO.setScore(bookDTO.getScore());
-        respDTO.setRatingCount(bookDTO.getRatingCount());
 
-        BigDecimal ratingCount = new BigDecimal(bookDTO.getRatingCount());
-        BigDecimal one = new BigDecimal(collect.get(1).size() * 100).divide(ratingCount, 1, RoundingMode.HALF_UP);
-        respDTO.setOneStarPercent(one);
-        BigDecimal two = new BigDecimal(collect.get(2).size() * 100).divide(ratingCount, 1, RoundingMode.HALF_UP);
-        respDTO.setTwoStarPercent(two);
-        BigDecimal three = new BigDecimal(collect.get(3).size() * 100).divide(ratingCount, 1, RoundingMode.HALF_UP);
-        respDTO.setThreeStarPercent(three);
-        BigDecimal four = new BigDecimal(collect.get(4).size() * 100).divide(ratingCount, 1, RoundingMode.HALF_UP);
-        respDTO.setFourStarPercent(four);
-        respDTO.setFiveStarPercent(new BigDecimal(100).subtract(one).subtract(two).subtract(three).subtract(four));
+        int totalCount = ratingList.size();
+        int bookRatingCount = bookDTO.getRatingCount() != null ? bookDTO.getRatingCount() : 0;
+        respDTO.setRatingCount(Math.max(totalCount, bookRatingCount));
+
+        if (totalCount == 0) {
+            respDTO.setScore(bookDTO.getScore() != null ? bookDTO.getScore() : BigDecimal.ZERO);
+            respDTO.setOneStarPercent(BigDecimal.ZERO);
+            respDTO.setTwoStarPercent(BigDecimal.ZERO);
+            respDTO.setThreeStarPercent(BigDecimal.ZERO);
+            respDTO.setFourStarPercent(BigDecimal.ZERO);
+            respDTO.setFiveStarPercent(BigDecimal.ZERO);
+        } else {
+            long oneCount = ratingList.stream().filter(r -> r.getScore() != null && r.getScore() == 1).count();
+            long twoCount = ratingList.stream().filter(r -> r.getScore() != null && r.getScore() == 2).count();
+            long threeCount = ratingList.stream().filter(r -> r.getScore() != null && r.getScore() == 3).count();
+            long fourCount = ratingList.stream().filter(r -> r.getScore() != null && r.getScore() == 4).count();
+
+            BigDecimal total = BigDecimal.valueOf(totalCount);
+            BigDecimal one = BigDecimal.valueOf(oneCount * 100).divide(total, 1, RoundingMode.HALF_UP);
+            BigDecimal two = BigDecimal.valueOf(twoCount * 100).divide(total, 1, RoundingMode.HALF_UP);
+            BigDecimal three = BigDecimal.valueOf(threeCount * 100).divide(total, 1, RoundingMode.HALF_UP);
+            BigDecimal four = BigDecimal.valueOf(fourCount * 100).divide(total, 1, RoundingMode.HALF_UP);
+            BigDecimal five = BigDecimal.valueOf(100).subtract(one).subtract(two).subtract(three).subtract(four);
+            if (five.compareTo(BigDecimal.ZERO) < 0) {
+                five = BigDecimal.ZERO;
+            }
+
+            respDTO.setOneStarPercent(one);
+            respDTO.setTwoStarPercent(two);
+            respDTO.setThreeStarPercent(three);
+            respDTO.setFourStarPercent(four);
+            respDTO.setFiveStarPercent(five);
+
+            BigDecimal score = bookDTO.getScore();
+            if (score == null || score.compareTo(BigDecimal.ZERO) == 0) {
+                double avg = ratingList.stream().mapToInt(r -> r.getScore() != null ? r.getScore() : 0).average().orElse(0.0);
+                score = BigDecimal.valueOf(avg).setScale(1, RoundingMode.HALF_UP);
+            }
+            respDTO.setScore(score);
+        }
+
+        Long userId = UserContextHolder.getUserId();
+        if (userId != null) {
+            ratingList.stream()
+                    .filter(r -> userId.equals(r.getUserId()))
+                    .findFirst()
+                    .ifPresentOrElse(r -> {
+                        respDTO.setHasRated(true);
+                        respDTO.setUserScore(r.getScore());
+                    }, () -> {
+                        respDTO.setHasRated(false);
+                        respDTO.setUserScore(null);
+                    });
+        } else {
+            respDTO.setHasRated(false);
+            respDTO.setUserScore(null);
+        }
 
         return respDTO;
-
-
     }
 }
 

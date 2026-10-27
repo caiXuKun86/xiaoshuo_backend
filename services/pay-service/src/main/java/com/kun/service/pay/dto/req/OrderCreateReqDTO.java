@@ -30,5 +30,10 @@ public class OrderCreateReqDTO implements Serializable {
      */
     private String payScene;
 
+    /**
+     * 同步跳转通知页面 (选填，若未传则默认使用配置文件 return-url)
+     */
+    private String returnUrl;
+
 }
 

@@ -3,10 +3,7 @@ package com.kun.service.user.service;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.kun.api.dto.user.UserAssetsUpdateDTO;
 import com.kun.service.user.domain.User;
-import com.kun.service.user.dto.req.ChangePasswordReqDTO;
-import com.kun.service.user.dto.req.UserLoginReqDTO;
-import com.kun.service.user.dto.req.UserProfileUpdateReqDTO;
-import com.kun.service.user.dto.req.UserRegisterReqDTO;
+import com.kun.service.user.dto.req.*;
 import com.kun.service.user.dto.resp.RefreshTokenRespDTO;
 import com.kun.service.user.dto.resp.UserLoginRespDTO;
 import com.kun.service.user.dto.resp.UserProfileQueryRespDTO;
@@ -37,4 +34,14 @@ public interface UserService extends IService<User> {
     void updatePoints(UserAssetsUpdateDTO updateDTO);
 
     void updateUserAssetOnOrderPaySuccess(PayOrderSuccessEvent event);
+
+    /**
+     * 当前登录端申请跨端单点登录一次性 Ticket
+     */
+    String createSsoTicket();
+
+    /**
+     * 目标端使用 Ticket 换取目标端专属的 Token (实现完全独立的会话隔离)
+     */
+    UserLoginRespDTO exchangeSsoTicket(SsoExchangeReqDTO reqDTO);
 }

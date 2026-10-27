@@ -42,7 +42,8 @@ public enum ResultCode implements IResultCode {
     // ==================== 30000 ~ 39999 图书与内容服务 (Book) ====================
     //通用
     CATEGORY_NOT_FOUND(30001, "分类不存在"),
-    BOOK_NOT_FOUND(30002, "作品不存在或已下架"),
+    BOOK_NOT_FOUND(30002, "作品不存在"),
+    BOOK_IS_BANNED(30002, "作品已被封禁"),
     CHAPTER_NOT_FOUND(30003, "章节不存在或已被作者删除"),
     OSS_CONTENT_FETCH_FAIL(30004, "章节正文加载失败，请重试"),
     CHAPTER_IS_FREE(30005, "免费章节无需兑换"),

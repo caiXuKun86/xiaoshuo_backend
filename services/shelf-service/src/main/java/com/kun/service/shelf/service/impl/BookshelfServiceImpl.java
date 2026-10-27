@@ -2,7 +2,6 @@ package com.kun.service.shelf.service.impl;
 
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollUtil;
-import cn.hutool.core.util.ObjUtil;
 import cn.hutool.core.util.RandomUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONUtil;
@@ -110,15 +109,10 @@ public class BookshelfServiceImpl extends ServiceImpl<BookshelfMapper, Bookshelf
     public BookShelfAddRespDTO addBook2Shelf(BookShelfAddReqDTO bookShelfAddReqDTO) {
         Long userId = UserContextHolder.getUserId();
         Long bookId = bookShelfAddReqDTO.getBookId();
-        Long lastReadChapterId = bookShelfAddReqDTO.getLastReadChapterId();
-        Integer lastReadChapterIndex = bookShelfAddReqDTO.getLastReadChapterIndex();
-        String lastReadChapterName = bookShelfAddReqDTO.getLastReadChapterName();
-        Integer lastReadParagraph = bookShelfAddReqDTO.getLastReadParagraph();
+
         BigDecimal readPercent = bookShelfAddReqDTO.getReadPercent();
-        if (ObjUtil.hasNull(lastReadChapterId, lastReadChapterIndex, lastReadChapterName, lastReadParagraph, readPercent)) {
-            throw new BusinessException(ResultCode.PARAM_INVALID);
-        }
-        if (readPercent.doubleValue() > 100.00) {
+
+        if (bookId == null || (readPercent != null && readPercent.doubleValue() > 100.00)) {
             throw new BusinessException(ResultCode.PARAM_INVALID);
         }
         Result<BookDTO> result = bookFeignClient.getBookById(bookId);
@@ -146,10 +140,31 @@ public class BookshelfServiceImpl extends ServiceImpl<BookshelfMapper, Bookshelf
         }
         Bookshelf bookshelf = BeanUtil.copyProperties(bookShelfAddReqDTO, Bookshelf.class);
         bookshelf.setUserId(userId);
+        if (bookshelf.getLastReadChapterId() != null) {
+            bookshelf.setLastReadTime(LocalDateTime.now());
+            try {
+                ReadingProgressSyncEvent event = ReadingProgressSyncEvent.builder()
+                        .userId(userId)
+                        .bookId(bookId)
+                        .chapterId(bookshelf.getLastReadChapterId())
+                        .chapterIndex(bookshelf.getLastReadChapterIndex())
+                        .chapterName(bookshelf.getLastReadChapterName())
+                        .paragraphIndex(bookshelf.getLastReadParagraph())
+                        .readPercent(bookshelf.getReadPercent())
+                        .eventTime(System.currentTimeMillis())
+                        .build();
+                String hashKey = String.format(RedisKeyConstants.SHELF_PROGRESS_PREFIX, userId);
+                stringRedisTemplate.opsForHash().put(hashKey, String.valueOf(bookId), JSONUtil.toJsonStr(event));
+                stringRedisTemplate.expire(hashKey, 14L + RandomUtil.randomLong(1, 5), TimeUnit.DAYS);
+            } catch (Exception ignored) {
+            }
+        }
         boolean save = this.save(bookshelf);
         if (!save) {
             throw new BusinessException(ResultCode.OPERATION_FAILED);
         }
+
+
         return new BookShelfAddRespDTO(bookId, count.intValue() + 1);
     }
 
@@ -185,7 +200,6 @@ public class BookshelfServiceImpl extends ServiceImpl<BookshelfMapper, Bookshelf
         stringRedisTemplate.opsForHash().put(hashKey, String.valueOf(reqDTO.getBookId()), JSONUtil.toJsonStr(event));
         stringRedisTemplate.expire(hashKey, 14L + RandomUtil.randomLong(1, 5), TimeUnit.DAYS);
         // 3. 异步发送到 MQ (单向发送/可靠发送，仅需 1~2ms)
-        // 采用 (userId + ":" + bookId) 作为 hashKey/shardingKey，保证同一个用户的同一本书落到同一个分区，保持局部有序
         Message message = new Message("shelf-topic", "tag-progress-sync", JSONUtil.toJsonStr(event).getBytes());
         try {
             defaultMQProducer.sendOneway(message);
@@ -201,10 +215,13 @@ public class BookshelfServiceImpl extends ServiceImpl<BookshelfMapper, Bookshelf
 
         String hashKey = String.format(RedisKeyConstants.SHELF_PROGRESS_PREFIX, userId);
 
-        String s = stringRedisTemplate.opsForHash().get(hashKey, bookId.toString()).toString();
-        if (StrUtil.isNotBlank(s)) {
-            ReadingProgressSyncEvent event = JSONUtil.toBean(s, ReadingProgressSyncEvent.class);
-            return BeanUtil.copyProperties(event, ReadingProgressQueryRespDTO.class);
+        Object o = stringRedisTemplate.opsForHash().get(hashKey, bookId.toString());
+        if (o != null) {
+            String s = o.toString();
+            if (StrUtil.isNotBlank(s)) {
+                ReadingProgressSyncEvent event = JSONUtil.toBean(s, ReadingProgressSyncEvent.class);
+                return BeanUtil.copyProperties(event, ReadingProgressQueryRespDTO.class);
+            }
         }
         ReadHistory readHistory = readHistoryMapper.selectOne(new LambdaQueryWrapper<ReadHistory>()
                 .eq(ReadHistory::getBookId, bookId)
@@ -248,7 +265,7 @@ public class BookshelfServiceImpl extends ServiceImpl<BookshelfMapper, Bookshelf
             if (CollUtil.isNotEmpty(bookIdList)) {
                 Result<List<BookDTO>> result = bookFeignClient.getBookListById(bookIdList);
                 if (result == null || result.getCode() != 200 || result.getData() == null) {
-                    throw new BusinessException(ResultCode.UNAVAILABLE_SERVICE,"图书查找失败");
+                    throw new BusinessException(ResultCode.UNAVAILABLE_SERVICE, "图书查找失败");
                 }
                 List<BookDTO> bookDTOList = result.getData();
                 Set<Long> existBookIds = bookDTOList.stream()
@@ -320,7 +337,7 @@ public class BookshelfServiceImpl extends ServiceImpl<BookshelfMapper, Bookshelf
             if (CollUtil.isNotEmpty(historyBookIds)) {
                 Result<List<BookDTO>> result = bookFeignClient.getBookListById(historyBookIds);
                 if (result == null || result.getCode() != 200 || result.getData() == null) {
-                    throw new BusinessException(ResultCode.UNAVAILABLE_SERVICE,"图书查找失败");
+                    throw new BusinessException(ResultCode.UNAVAILABLE_SERVICE, "图书查找失败");
                 }
                 List<BookDTO> bookDTOList = result.getData();
                 Set<Long> existBookIds = bookDTOList.stream()
@@ -375,7 +392,7 @@ public class BookshelfServiceImpl extends ServiceImpl<BookshelfMapper, Bookshelf
     }
 
     @Override
-    public ShelfDTO getShelfByBookId(Long bookId,Long userId) {
+    public ShelfDTO getShelfByBookId(Long bookId, Long userId) {
         Bookshelf bookshelf = this.lambdaQuery()
                 .eq(Bookshelf::getBookId, bookId)
                 .eq(Bookshelf::getUserId, userId)

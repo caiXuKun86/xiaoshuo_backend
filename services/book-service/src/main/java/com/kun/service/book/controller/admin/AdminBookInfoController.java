@@ -26,20 +26,20 @@ public class AdminBookInfoController {
     }
 
     @GetMapping("/{bookId}")
-    public Result<AdminBookInfoDetailRespDTO> queryBookInfoDetail(@PathVariable Long bookId) {
+    public Result<AdminBookInfoDetailRespDTO> queryBookInfoDetail(@PathVariable("bookId") Long bookId) {
         AdminBookInfoDetailRespDTO bookInfoDetailRespDTO = bookInfoService.queryBookInfoDetail(bookId);
         return Result.success(bookInfoDetailRespDTO);
     }
 
     @PatchMapping("/{bookId}/status")
-    public Result<Void> patchBookInfoStatus(@PathVariable Long bookId, Integer status) {
+    public Result<Void> patchBookInfoStatus(@PathVariable("bookId") Long bookId, @RequestParam("status") Integer status) {
         bookInfoService.patchBookInfoStatus(bookId, status);
         return Result.success();
 
     }
 
     @DeleteMapping("/{bookId}")
-    public Result<Void> deleteBookInfo(@PathVariable Long bookId) {
+    public Result<Void> deleteBookInfo(@PathVariable("bookId") Long bookId) {
         bookInfoService.deleteBookInfo(bookId);
         return Result.success();
     }

@@ -12,11 +12,6 @@ import java.io.Serializable;
 public class WriterChapterUpdateReqDTO implements Serializable {
 
 
-
-    /**
-     * 章节标题 (如"第1章 陨落的天才")
-     */
-    private String chapterName;
     /**
      * 内容
      */

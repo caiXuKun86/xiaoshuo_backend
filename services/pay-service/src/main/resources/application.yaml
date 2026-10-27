@@ -113,5 +113,4 @@ alipay:
   sign-type: RSA2
   # 同步跳转地址（用户付完款后浏览器重定向的前端页面）
   return-url: http://localhost:5173/pay/success
-  # 异步回调地址（必须是公网可访问的地址，用于接收付款成功通知）
-  notify-url: http://你的公网域名或内网穿透域名/api/v1/pay/order/notify/alipay
+  notify-url: http://s62abbed.natappfree.cc/api/v1/pay/order/notify/alipay

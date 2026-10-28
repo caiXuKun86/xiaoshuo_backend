@@ -32,10 +32,14 @@ import com.kun.service.shelf.dto.resp.ReadingProgressQueryRespDTO;
 import com.kun.service.shelf.mapper.BookshelfMapper;
 import com.kun.service.shelf.mapper.ReadHistoryMapper;
 import com.kun.service.shelf.mq.message.ReadingProgressSyncEvent;
+import com.kun.service.shelf.mq.message.UpdateBookCollectEvent;
 import com.kun.service.shelf.service.BookshelfService;
 import com.kun.service.shelf.service.ReadHistoryService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.rocketmq.client.producer.DefaultMQProducer;
+import org.apache.rocketmq.client.producer.SendResult;
+import org.apache.rocketmq.client.producer.SendStatus;
 import org.apache.rocketmq.common.message.Message;
 import org.springframework.beans.BeanUtils;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -56,6 +60,7 @@ import java.util.stream.Collectors;
  */
 @RequiredArgsConstructor
 @Service
+@Slf4j
 public class BookshelfServiceImpl extends ServiceImpl<BookshelfMapper, Bookshelf> implements BookshelfService {
 
     private final BookFeignClient bookFeignClient;
@@ -164,7 +169,21 @@ public class BookshelfServiceImpl extends ServiceImpl<BookshelfMapper, Bookshelf
             throw new BusinessException(ResultCode.OPERATION_FAILED);
         }
 
+        String bizKey = "collect_" + userId + "_" + bookId + "_" + System.currentTimeMillis();
+        UpdateBookCollectEvent event = new UpdateBookCollectEvent(bookId, 1, System.currentTimeMillis());
+        Message message = new Message("shelf-topic", "tag-bookCollect-update", bizKey, JSONUtil.toJsonStr(event).getBytes());
 
+        try {
+            SendResult sendResult = defaultMQProducer.send(message, 2000);
+            if (sendResult.getSendStatus() != SendStatus.SEND_OK) {
+                log.error("RocketMQ 发送状态异常: {}", sendResult.getSendStatus());
+                throw new BusinessException(ResultCode.UNAVAILABLE_SERVICE, "收藏服务繁忙，请稍后重试");
+            }
+        } catch (Exception e) {
+            log.error("MQ 消息发送失败，触发打分事务回滚, error: {}", e.getMessage());
+            // 关键点：抛出业务异常，让数据库的 this.save(newRating) 自动回滚！
+            throw new BusinessException(ResultCode.UNAVAILABLE_SERVICE, "收藏服务繁忙，请稍后重试");
+        }
         return new BookShelfAddRespDTO(bookId, count.intValue() + 1);
     }
 

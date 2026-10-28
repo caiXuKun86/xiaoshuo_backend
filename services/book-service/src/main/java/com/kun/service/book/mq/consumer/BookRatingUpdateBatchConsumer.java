@@ -1,12 +1,10 @@
 package com.kun.service.book.mq.consumer;
 
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONUtil;
-import com.kun.service.book.domain.BookInfo;
 import com.kun.service.book.mq.event.BookRatingUpdateEvent;
 import com.kun.service.book.service.BookInfoService;
-import lombok.AllArgsConstructor;
-import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.rocketmq.client.consumer.DefaultMQPushConsumer;
@@ -17,11 +15,13 @@ import org.apache.rocketmq.common.message.MessageExt;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 @Slf4j
 @Component
@@ -38,7 +38,7 @@ public class BookRatingUpdateBatchConsumer implements MessageListenerConcurrentl
 
     private DefaultMQPushConsumer consumer;
     private final BookInfoService bookInfoService;
-    private final TransactionTemplate transactionTemplate;
+    private final StringRedisTemplate stringRedisTemplate;
 
     // 1. Spring 依赖注入完成后自动执行启动逻辑
     @Override
@@ -69,64 +69,50 @@ public class BookRatingUpdateBatchConsumer implements MessageListenerConcurrentl
         if (CollUtil.isEmpty(records)) {
             return ConsumeConcurrentlyStatus.CONSUME_SUCCESS;
         }
+        List<String> lockedKeys = new ArrayList<>();
 
-        // 1. 针对 (userId + bookId) 进行折叠，只保留最新时间的事件
         try {
-            // 步骤 1：去重/写折叠（同一个用户对同一本书多次评分，只保留时间最新的）
-            Map<String, BookRatingUpdateEvent> latestUserBookEventMap = new HashMap<>();
+            List<BookRatingUpdateEvent> batchList = new ArrayList<>();
             for (MessageExt msg : records) {
+
+                String msgKey = msg.getKeys();
+                // 兜底防护：如果由于历史遗留导致没有 key，则降级用 msgId 或直接跳过
+                if (StrUtil.isBlank(msgKey)) {
+                    msgKey = msg.getMsgId();
+                }
+                // 拼接 Redis Key，【重要】必须带上 CONSUMER_GROUP，防止不同消费组相互影响
+                String redisKey = "mq:dedup:" + CONSUMER_GROUP + ":" + msgKey;
+
+                Boolean acquired = stringRedisTemplate.opsForValue().setIfAbsent(redisKey, "1", 24, TimeUnit.HOURS);
+                if (Boolean.FALSE.equals(acquired)) {
+                    // 加锁失败说明之前已经处理成功（或者是重试的重复消息），直接忽略
+                    log.warn("【命中防重】跳过重复消息, Key: {}", msgKey);
+                    continue;
+                }
+                lockedKeys.add(redisKey);
                 String body = new String(msg.getBody(), StandardCharsets.UTF_8);
                 BookRatingUpdateEvent event = JSONUtil.toBean(body, BookRatingUpdateEvent.class);
                 if (event == null || event.getBookId() == null || event.getUpdateScore() == null) {
                     continue;
                 }
-                String uniqueKey = event.getUserId() + ":" + event.getBookId();
-                latestUserBookEventMap.merge(uniqueKey, event, (oldVal, newVal) -> {
-                    long oldTime = oldVal.getEventTime() != null ? oldVal.getEventTime() : 0L;
-                    long newTime = newVal.getEventTime() != null ? newVal.getEventTime() : 0L;
-                    return newTime >= oldTime ? newVal : oldVal;
-                });
-            }
-            // 步骤 2：按 bookId 聚合增量（计算这批消息给每本书增加了多少分、多少人评）
-            List<BookRatingUpdateEvent> batchList = new ArrayList<>(latestUserBookEventMap.values());
-
-            Map<Long, RatingDelta> bookDeltaMap = new HashMap<>();
-            for (BookRatingUpdateEvent event : batchList) {
-                bookDeltaMap.compute(event.getBookId(), (bookId, delta) -> {
-                    if (delta == null) {
-                        return new RatingDelta(event.getUpdateScore(), 1);
-                    }
-                    delta.addScore(event.getUpdateScore());
-                    delta.incrementCount();
-                    return delta;
-                });
+                batchList.add(event);
             }
 
-            if (bookDeltaMap.isEmpty()) {
-                return ConsumeConcurrentlyStatus.CONSUME_SUCCESS;
-            }
-            List<Long> sortedBookIds = new ArrayList<>(bookDeltaMap.keySet());
-            Collections.sort(sortedBookIds);
-            // 步骤 3：数据库原子批量增量更新（规避并发覆盖更新问题）
-            transactionTemplate.executeWithoutResult(status->{
-                for (Long bookId  : sortedBookIds) {
-                    RatingDelta delta = bookDeltaMap.get(bookId);
-                    // 使用 MyBatis-Plus setSql 语法，让 MySQL 原子累加并重新计算平均分
-                    // score = ROUND(total_score / rating_count, 1)
-                    bookInfoService.lambdaUpdate()
-                            .eq(BookInfo::getId, bookId)
-                            .setSql("total_score = IFNULL(total_score, 0) + " + delta.getTotalScoreDelta())
-                            .setSql("rating_count = IFNULL(rating_count, 0) + " + delta.getRatingCountDelta())
-                            .setSql("score = ROUND((IFNULL(total_score, 0) + " + delta.getTotalScoreDelta() + ") / (IFNULL(rating_count, 0) + " + delta.getRatingCountDelta() + "), 1)")
-                            .update();
-                }
-                log.info("MQ批量落盘成功，原始消息数: {}, 折叠后落盘数: {}", records.size(), batchList.size());
+            bookInfoService.batchUpdateBookRating(batchList);
 
-            });
+            log.info("MQ批量落盘成功，原始消息数: {}, 折叠后落盘数: {}", records.size(), batchList.size());
+
 
             return ConsumeConcurrentlyStatus.CONSUME_SUCCESS;
         } catch (Throwable t) {
             log.error("消费处理异常，触发稍后重试", t);
+            if (CollUtil.isNotEmpty(lockedKeys)) {
+                try {
+                    stringRedisTemplate.delete(lockedKeys);
+                } catch (Exception ex) {
+                    log.error("回滚 Redis 防重 Key 失败", ex);
+                }
+            }
             return ConsumeConcurrentlyStatus.RECONSUME_LATER;
         }
     }
@@ -141,16 +127,4 @@ public class BookRatingUpdateBatchConsumer implements MessageListenerConcurrentl
     }
 
 
-    @Data
-    @AllArgsConstructor
-    private static class RatingDelta {
-        private Integer totalScoreDelta;
-        private Integer ratingCountDelta;
-        public void addScore(int score) {
-            this.totalScoreDelta += score;
-        }
-        public void incrementCount() {
-            this.ratingCountDelta += 1;
-        }
-    }
 }

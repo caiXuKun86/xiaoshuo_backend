@@ -2,6 +2,7 @@ package com.kun.service.shelf.service.impl;
 
 import cn.hutool.core.collection.CollUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.kun.api.client.BookFeignClient;
@@ -11,15 +12,22 @@ import com.kun.common.core.enums.ResultCode;
 import com.kun.common.core.exception.BusinessException;
 import com.kun.common.core.result.Result;
 import com.kun.common.database.page.PageResult;
+import com.kun.service.shelf.domain.Bookshelf;
 import com.kun.service.shelf.domain.ReadHistory;
 import com.kun.service.shelf.dto.req.ReadHistoryPageReqDTO;
 import com.kun.service.shelf.dto.resp.ReadHistoryPageRespDTO;
+import com.kun.service.shelf.mapper.BookshelfMapper;
+import com.kun.service.shelf.mq.message.ReadingProgressSyncEvent;
 import com.kun.service.shelf.service.ReadHistoryService;
 import com.kun.service.shelf.mapper.ReadHistoryMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -37,6 +45,7 @@ public class ReadHistoryServiceImpl extends ServiceImpl<ReadHistoryMapper, ReadH
 
     private final BookFeignClient bookFeignClient;
     private final ReadHistoryMapper readHistoryMapper;
+    private final BookshelfMapper bookshelfMapper;
 
     @Override
     public PageResult<ReadHistoryPageRespDTO> pageReadHistory(ReadHistoryPageReqDTO reqDTO) {
@@ -95,6 +104,60 @@ public class ReadHistoryServiceImpl extends ServiceImpl<ReadHistoryMapper, ReadH
         int count = readHistoryMapper.deleteByBookIds(bookIds, userId);
         if (count < 1) {
             throw new BusinessException(ResultCode.OPERATION_FAILED);
+        }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void batchSyncProgress(List<ReadingProgressSyncEvent> batchList) {
+        for (ReadingProgressSyncEvent item : batchList) {
+
+            LocalDateTime lastReadTime = Instant.ofEpochMilli(item.getEventTime())
+                    .atZone(ZoneId.systemDefault())
+                    .toLocalDateTime();                // 根据 userId 和 bookId 更新书架进度，找不到就不更新，绝不会报错
+            bookshelfMapper.update(new LambdaUpdateWrapper<Bookshelf>()
+                    .eq(Bookshelf::getUserId, item.getUserId())
+                    .eq(Bookshelf::getBookId, item.getBookId())
+                    .and(w -> w.isNull(Bookshelf::getLastReadTime).or().le(Bookshelf::getLastReadTime, lastReadTime))
+                    .set(Bookshelf::getLastReadChapterId, item.getChapterId())
+                    .set(Bookshelf::getLastReadChapterIndex, item.getChapterIndex())
+                    .set(Bookshelf::getLastReadChapterName, item.getChapterName())
+                    .set(Bookshelf::getLastReadParagraph, item.getParagraphIndex())
+                    .set(Bookshelf::getReadPercent, item.getReadPercent())
+                    .set(Bookshelf::getLastReadTime, lastReadTime)
+            );
+
+            // 1. 查一下之前有没有看过这本书
+            ReadHistory history = this.lambdaQuery()
+                    .eq(ReadHistory::getUserId, item.getUserId())
+                    .eq(ReadHistory::getBookId, item.getBookId())
+                    .one();
+
+            if (history == null) {
+                // 2. 数据库里没有 -> 新增一条记录
+                history = new ReadHistory();
+                history.setUserId(item.getUserId());
+                history.setBookId(item.getBookId());
+                history.setLastReadChapterId(item.getChapterId());
+                history.setLastReadChapterIndex(item.getChapterIndex());
+                history.setLastReadChapterName(item.getChapterName());
+                history.setLastReadParagraph(item.getParagraphIndex());
+                history.setReadPercent(item.getReadPercent());
+                history.setLastReadTime(lastReadTime);
+
+                this.save(history); // 插入
+            } else {
+                // 3. 数据库里已有 -> 更新进度
+                this.lambdaUpdate()
+                        .eq(ReadHistory::getId, history.getId())
+                        .and(w -> w.isNull(ReadHistory::getLastReadTime).or().le(ReadHistory::getLastReadTime, lastReadTime)).set(ReadHistory::getLastReadChapterId, item.getChapterId())
+                        .set(ReadHistory::getLastReadChapterIndex, item.getChapterIndex())
+                        .set(ReadHistory::getLastReadChapterName, item.getChapterName())
+                        .set(ReadHistory::getLastReadParagraph, item.getParagraphIndex())
+                        .set(ReadHistory::getReadPercent, item.getReadPercent())
+                        .set(ReadHistory::getLastReadTime, lastReadTime)
+                        .update();
+            }
         }
     }
 }

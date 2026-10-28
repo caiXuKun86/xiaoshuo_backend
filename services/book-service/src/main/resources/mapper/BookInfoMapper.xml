@@ -3,6 +3,23 @@
         PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.kun.service.book.mapper.BookInfoMapper">
+    <update id="batchUpdateCollectCount">
+        UPDATE book_info
+        SET collect_count = GREATEST(0,IFNULL(collect_count,0) +
+        CASE id
+        <foreach collection="countMap" index="id" item="count">
+            WHEN #{id} THEN #{count}
+        </foreach>
+        ELSE 0
+        END
+        )
+        WHERE id IN
+        <foreach collection="countMap" index="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+
+
+    </update>
 
 
     <select id="countBookStats" resultType="com.kun.service.book.dto.admin.resp.AdminBookInfoDashboardRespDTO">

@@ -5,6 +5,7 @@ import com.kun.service.shelf.domain.ReadHistory;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.kun.service.shelf.dto.req.ReadHistoryPageReqDTO;
 import com.kun.service.shelf.dto.resp.ReadHistoryPageRespDTO;
+import com.kun.service.shelf.mq.message.ReadingProgressSyncEvent;
 
 import java.util.List;
 
@@ -18,4 +19,6 @@ public interface ReadHistoryService extends IService<ReadHistory> {
     PageResult<ReadHistoryPageRespDTO> pageReadHistory(ReadHistoryPageReqDTO readHistoryPageReqDTO);
 
     void clearReadHistory(List<Long> bookIds);
+
+    void batchSyncProgress(List<ReadingProgressSyncEvent> batchList);
 }

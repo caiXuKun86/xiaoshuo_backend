@@ -29,16 +29,17 @@ import com.kun.service.book.dto.resp.BookRankHomeSummaryRespDTO;
 import com.kun.service.book.dto.resp.BookRankPageRespDTO;
 import com.kun.service.book.mapper.BookInfoMapper;
 import com.kun.service.book.mapper.CategoryMapper;
+import com.kun.service.book.mq.bo.RatingDelta;
+import com.kun.service.book.mq.event.BookRatingUpdateEvent;
 import com.kun.service.book.service.BookInfoService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.BeanUtils;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
-import java.util.Collections;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -235,7 +236,7 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo> i
 
         Set<String> bookIds = stringRedisTemplate.opsForZSet().reverseRange(rankCompletedKey, 0, 4);
         List<BookInfo> bookInfoList = Collections.emptyList();
-        if(CollUtil.isNotEmpty(bookIds)){
+        if (CollUtil.isNotEmpty(bookIds)) {
             bookInfoList = this.listByIds(bookIds);
         }
 
@@ -255,7 +256,7 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo> i
 
         bookIds = stringRedisTemplate.opsForZSet().reverseRange(newBookKey, 0, 4);
         bookInfoList = Collections.emptyList();
-        if(CollUtil.isNotEmpty(bookIds)){
+        if (CollUtil.isNotEmpty(bookIds)) {
             bookInfoList = this.listByIds(bookIds);
         }
         currentRank = new AtomicInteger(1);
@@ -270,6 +271,47 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo> i
                 })
                 .toList();
         return new BookRankHomeSummaryRespDTO(newBookList, CompletedBookList);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void batchUpdateBookRating(List<BookRatingUpdateEvent> batchList) {
+        Map<Long, RatingDelta> bookDeltaMap = new HashMap<>();
+        for (BookRatingUpdateEvent event : batchList) {
+            bookDeltaMap.compute(event.getBookId(), (bookId, delta) -> {
+                if (delta == null) {
+                    return new RatingDelta(event.getUpdateScore(), 1);
+                }
+                delta.addScore(event.getUpdateScore());
+                delta.incrementCount();
+                return delta;
+            });
+        }
+
+        if (bookDeltaMap.isEmpty()) {
+            return;
+        }
+        List<Long> sortedBookIds = new ArrayList<>(bookDeltaMap.keySet());
+        Collections.sort(sortedBookIds);
+        // 步骤 3：数据库原子批量增量更新（规避并发覆盖更新问题）
+        for (Long bookId : sortedBookIds) {
+            RatingDelta delta = bookDeltaMap.get(bookId);
+            // 使用 MyBatis-Plus setSql 语法，让 MySQL 原子累加并重新计算平均分
+            // score = ROUND(total_score / rating_count, 1)
+            this.lambdaUpdate()
+                    .eq(BookInfo::getId, bookId)
+                    .setSql("total_score = IFNULL(total_score, 0) + " + delta.getTotalScoreDelta())
+                    .setSql("rating_count = IFNULL(rating_count, 0) + " + delta.getRatingCountDelta())
+                    .setSql("score = ROUND((IFNULL(total_score, 0) + " + delta.getTotalScoreDelta() + ") / (IFNULL(rating_count, 0) + " + delta.getRatingCountDelta() + "), 1)")
+                    .update();
+        }
+
+
+    }
+
+    @Override
+    public void batchUpdateBookCollectCount(Map<Long, Integer> countMap) {
+        baseMapper.batchUpdateCollectCount(countMap);
     }
 }
 

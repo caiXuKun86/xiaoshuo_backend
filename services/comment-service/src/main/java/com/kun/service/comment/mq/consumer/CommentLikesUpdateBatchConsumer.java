@@ -1,9 +1,10 @@
 package com.kun.service.comment.mq.consumer;
 
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONUtil;
-import com.kun.service.comment.mapper.CommentLikeMapper;
 import com.kun.service.comment.mq.event.CommentLikeUpdateEvent;
+import com.kun.service.comment.service.CommentLikeService;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
@@ -16,11 +17,12 @@ import org.apache.rocketmq.common.message.MessageExt;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.*;
-import java.util.stream.Collectors;
+import java.util.concurrent.TimeUnit;
 
 @Slf4j
 @Component
@@ -37,7 +39,10 @@ public class CommentLikesUpdateBatchConsumer implements MessageListenerConcurren
 
     private DefaultMQPushConsumer consumer;
     private final TransactionTemplate transactionTemplate;
-    private final CommentLikeMapper commentLikeMapper;
+    private final CommentLikeService commentLikeService;
+
+    private final StringRedisTemplate stringRedisTemplate;
+
 
 
     // 1. Spring 依赖注入完成后自动执行启动逻辑
@@ -69,14 +74,33 @@ public class CommentLikesUpdateBatchConsumer implements MessageListenerConcurren
         if (CollUtil.isEmpty(records)) {
             return ConsumeConcurrentlyStatus.CONSUME_SUCCESS;
         }
+        List<String> lockedKeys = new ArrayList<>();
 
         try {
             // 1. 批次内写折叠去重 (userId + commentId)，保留 eventTime 最新的事件
             Map<String, CommentLikeUpdateEvent> latestEventMap = new HashMap<>();
 
-            for (MessageExt messageExt : records) {
-                String body = new String(messageExt.getBody());
+            for (MessageExt msg : records) {
+                String msgKey = msg.getKeys();
+                // 兜底防护：如果由于历史遗留导致没有 key，则降级用 msgId 或直接跳过
+                if (StrUtil.isBlank(msgKey)) {
+                    msgKey = msg.getMsgId();
+                }
+                // 拼接 Redis Key，【重要】必须带上 CONSUMER_GROUP，防止不同消费组相互影响
+                String redisKey = "mq:dedup:" + CONSUMER_GROUP + ":" + msgKey;
+
+                Boolean acquired = stringRedisTemplate.opsForValue().setIfAbsent(redisKey, "1", 24, TimeUnit.HOURS);
+                if (Boolean.FALSE.equals(acquired)) {
+                    // 加锁失败说明之前已经处理成功（或者是重试的重复消息），直接忽略
+                    log.warn("【命中防重】跳过重复消息, Key: {}", msgKey);
+                    continue;
+                }
+                lockedKeys.add(redisKey);
+                String body = new String(msg.getBody());
                 CommentLikeUpdateEvent event = JSONUtil.toBean(body, CommentLikeUpdateEvent.class);
+                if (event == null || event.getUserId() == null || event.getCommentId() == null) {
+                    continue;
+                }
                 String key = event.getUserId() + "_" + event.getCommentId();
                 latestEventMap.merge(key, event, (oldVal, newVal) -> {
                     long oldTime = oldVal.getEventTime() != null ? oldVal.getEventTime() : 0L;
@@ -84,44 +108,23 @@ public class CommentLikesUpdateBatchConsumer implements MessageListenerConcurren
                     return newTime >= oldTime ? newVal : oldVal;
                 });
             }
-            // 2. 必须基于去重后的数据进行增量计算！（修复隐患 1）
-            Map<Long, Integer> commentDeltaMap = new HashMap<>();
-            for (CommentLikeUpdateEvent event : latestEventMap.values()) {
-                int delta = (event.getStatus() != null && event.getStatus() == 1) ? 1 : -1;
-                commentDeltaMap.merge(event.getCommentId(), delta, Integer::sum);
-            }
-            // 3. 【防死锁核心】对明细列表按 (commentId, userId) 严格排序（修复隐患 4）
-            List<CommentLikeUpdateEvent> deduplicatedEvents = new ArrayList<>(latestEventMap.values());
-            deduplicatedEvents.sort(Comparator.comparing(CommentLikeUpdateEvent::getCommentId)
-                    .thenComparing(CommentLikeUpdateEvent::getUserId));
-            // 4. 【防死锁核心】过滤并按照 commentId 排序后再批量累加计数（修复隐患 4）
-            Map<Long, Integer> validDeltaMap = commentDeltaMap.entrySet().stream()
-                    .filter(entry -> entry.getValue() != 0)
-                    .sorted(Map.Entry.comparingByKey()) // 按照 ID 升序排序
-                    .collect(Collectors.toMap(
-                            Map.Entry::getKey,
-                            Map.Entry::getValue,
-                            (e1, e2) -> e1,
-                            LinkedHashMap::new  // 保持排序顺序
-                    ));
-            transactionTemplate.executeWithoutResult(status->{
-                if (!deduplicatedEvents.isEmpty()) {
-                    commentLikeMapper.batchUpsert(deduplicatedEvents);
-                }
+            Collection<CommentLikeUpdateEvent> batchList = latestEventMap.values();
 
-                if (!validDeltaMap.isEmpty()) {
-                    commentLikeMapper.batchUpdateLikeCount(validDeltaMap);
-                }
-
-            });
+            commentLikeService.batchUpdateLike(batchList);
 
 
-
-            log.info("MQ批量落盘成功，原始消息数: {}, 折叠后落盘数: {}", records.size(), deduplicatedEvents.size());
+            log.info("MQ批量落盘成功，原始消息数: {}, 折叠后落盘数: {}", records.size(), batchList.size());
 
             return ConsumeConcurrentlyStatus.CONSUME_SUCCESS;
         } catch (Throwable t) {
             log.error("消费处理异常，触发稍后重试", t);
+            if (CollUtil.isNotEmpty(lockedKeys)) {
+                try {
+                    stringRedisTemplate.delete(lockedKeys);
+                } catch (Exception ex) {
+                    log.error("回滚 Redis 防重 Key 失败", ex);
+                }
+            }
             return ConsumeConcurrentlyStatus.RECONSUME_LATER;
         }
     }

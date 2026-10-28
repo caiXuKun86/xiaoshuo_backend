@@ -7,6 +7,10 @@ import com.kun.service.book.dto.req.BookInfoPageReqDTO;
 import com.kun.service.book.dto.req.BookRankPageReqDTO;
 import com.kun.service.book.dto.req.BookSearchPageReqDTO;
 import com.kun.service.book.dto.resp.*;
+import com.kun.service.book.mq.event.BookRatingUpdateEvent;
+
+import java.util.List;
+import java.util.Map;
 
 /**
 * @author Lenovo
@@ -28,4 +32,7 @@ public interface BookInfoService extends IService<BookInfo> {
 
     BookRankHomeSummaryRespDTO queryRankHomeSummary();
 
+    void batchUpdateBookRating(List<BookRatingUpdateEvent> batchList);
+
+    void batchUpdateBookCollectCount(Map<Long, Integer> countMap);
 }

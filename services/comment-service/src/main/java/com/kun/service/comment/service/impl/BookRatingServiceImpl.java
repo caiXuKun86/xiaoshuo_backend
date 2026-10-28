@@ -29,8 +29,6 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
 
 /**
  * @author Lenovo
@@ -81,8 +79,8 @@ public class BookRatingServiceImpl extends ServiceImpl<BookRatingMapper, BookRat
             this.save(newRating);
 
             BookRatingUpdateEvent event = new BookRatingUpdateEvent(bookId, userId, score, System.currentTimeMillis());
-
-            Message message = new Message("comment-topic", "tag-bookRating-update", JSONUtil.toJsonStr(event).getBytes());
+            String bizKey = "rating_" + userId + "_" + bookId + "_" + System.currentTimeMillis();
+            Message message = new Message("comment-topic", "tag-bookRating-update", bizKey, JSONUtil.toJsonStr(event).getBytes());
             // 3. 改为同步发送，超时设为 2000ms（或者捕获异常回滚）
             try {
                 SendResult sendResult = defaultMQProducer.send(message, 2000);

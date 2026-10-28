@@ -2,6 +2,9 @@ package com.kun.service.comment.service;
 
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.kun.service.comment.domain.CommentLike;
+import com.kun.service.comment.mq.event.CommentLikeUpdateEvent;
+
+import java.util.Collection;
 
 /**
 * @author Lenovo
@@ -10,4 +13,5 @@ import com.kun.service.comment.domain.CommentLike;
 */
 public interface CommentLikeService extends IService<CommentLike> {
 
+    void batchUpdateLike(Collection<CommentLikeUpdateEvent> batchList);
 }

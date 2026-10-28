@@ -2,8 +2,6 @@ package com.kun.service.shelf.mq.consumer;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.json.JSONUtil;
-import com.kun.service.shelf.domain.Bookshelf;
-import com.kun.service.shelf.domain.ReadHistory;
 import com.kun.service.shelf.mq.message.ReadingProgressSyncEvent;
 import com.kun.service.shelf.service.BookshelfService;
 import com.kun.service.shelf.service.ReadHistoryService;
@@ -21,9 +19,6 @@ import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -91,54 +86,10 @@ public class ProgressSyncBatchConsumer implements MessageListenerConcurrently, I
                         newVal.getEventTime() > oldVal.getEventTime() ? newVal : oldVal
                 );
             }
+
             List<ReadingProgressSyncEvent> batchList = new ArrayList<>(latestMap.values());
-            for (ReadingProgressSyncEvent item : batchList) {
+            readHistoryService.batchSyncProgress(batchList);
 
-                LocalDateTime lastReadTime = Instant.ofEpochMilli(item.getEventTime())
-                        .atZone(ZoneId.systemDefault())
-                        .toLocalDateTime();                // 根据 userId 和 bookId 更新书架进度，找不到就不更新，绝不会报错
-                bookshelfService.lambdaUpdate()
-                        .eq(Bookshelf::getUserId, item.getUserId())
-                        .eq(Bookshelf::getBookId, item.getBookId())
-                        .and(w -> w.isNull(Bookshelf::getLastReadTime).or().le(Bookshelf::getLastReadTime, lastReadTime))                        .set(Bookshelf::getLastReadChapterId, item.getChapterId())
-                        .set(Bookshelf::getLastReadChapterIndex, item.getChapterIndex())
-                        .set(Bookshelf::getLastReadChapterName, item.getChapterName())
-                        .set(Bookshelf::getLastReadParagraph, item.getParagraphIndex())
-                        .set(Bookshelf::getReadPercent, item.getReadPercent())
-                        .set(Bookshelf::getLastReadTime, lastReadTime)
-                        .update();
-                // 1. 查一下之前有没有看过这本书
-                ReadHistory history = readHistoryService.lambdaQuery()
-                        .eq(ReadHistory::getUserId, item.getUserId())
-                        .eq(ReadHistory::getBookId, item.getBookId())
-                        .one();
-
-                if (history == null) {
-                    // 2. 数据库里没有 -> 新增一条记录
-                    history = new ReadHistory();
-                    history.setUserId(item.getUserId());
-                    history.setBookId(item.getBookId());
-                    history.setLastReadChapterId(item.getChapterId());
-                    history.setLastReadChapterIndex(item.getChapterIndex());
-                    history.setLastReadChapterName(item.getChapterName());
-                    history.setLastReadParagraph(item.getParagraphIndex());
-                    history.setReadPercent(item.getReadPercent());
-                    history.setLastReadTime(lastReadTime);
-
-                    readHistoryService.save(history); // 插入
-                } else {
-                    // 3. 数据库里已有 -> 更新进度
-                    readHistoryService.lambdaUpdate()
-                            .eq(ReadHistory::getId, history.getId())
-                            .and(w -> w.isNull(ReadHistory::getLastReadTime).or().le(ReadHistory::getLastReadTime, lastReadTime))                            .set(ReadHistory::getLastReadChapterId, item.getChapterId())
-                            .set(ReadHistory::getLastReadChapterIndex, item.getChapterIndex())
-                            .set(ReadHistory::getLastReadChapterName, item.getChapterName())
-                            .set(ReadHistory::getLastReadParagraph, item.getParagraphIndex())
-                            .set(ReadHistory::getReadPercent, item.getReadPercent())
-                            .set(ReadHistory::getLastReadTime, lastReadTime)
-                            .update();
-                }
-            }
 
             log.info("MQ批量落盘成功，原始消息数: {}, 折叠后落盘数: {}", records.size(), batchList.size());
 

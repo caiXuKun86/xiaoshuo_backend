@@ -5,6 +5,8 @@ import com.kun.service.book.domain.BookInfo;
 import com.kun.service.book.dto.admin.resp.AdminBookInfoDashboardRespDTO;
 import org.apache.ibatis.annotations.Param;
 
+import java.util.Map;
+
 /**
 * @author Lenovo
 * @description 针对表【book_info(图书信息主表)】的数据库操作Mapper
@@ -18,6 +20,7 @@ public interface BookInfoMapper extends BaseMapper<BookInfo> {
                                                   @Param("onShelfCode") Integer onShelfCode,
                                                   @Param("bannedCode") Integer bannedCode);
 
+    void batchUpdateCollectCount(@Param("countMap") Map<Long, Integer> countMap);
 }
 
 

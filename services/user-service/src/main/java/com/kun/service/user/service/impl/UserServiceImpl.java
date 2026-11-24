@@ -65,8 +65,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         if (!username.matches("^[a-zA-Z0-9]{6,20}$")) {
             throw new BusinessException(ResultCode.PARAM_INVALID, "用户名必须6~20位,且不包含特殊字符");
         }
-        if (password.length() < 8 || password.length() > 20) {
-            throw new BusinessException(ResultCode.PARAM_INVALID, "密码必须8~20位");
+        if (password.length() < 6 || password.length() > 20) {
+            throw new BusinessException(ResultCode.PARAM_INVALID, "密码必须6~20位");
         }
         if (StrUtil.isNotBlank(nickName) && (nickName.length() < 4 || nickName.length() > 20)) {
             throw new BusinessException(ResultCode.PARAM_INVALID, "昵称必须4~20位");
@@ -104,16 +104,16 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         if (StrUtil.hasBlank(username, password)) {
             throw new BusinessException(ResultCode.PARAM_INVALID, "用户名和密码不能为空");
         }
-        if (username.length() < 4 || username.length() > 20) {
-            throw new BusinessException(ResultCode.PARAM_INVALID, "用户名必须4~20位");
+        if (!username.matches("^[a-zA-Z0-9]{6,20}$")) {
+            throw new BusinessException(ResultCode.PARAM_INVALID, "用户名必须6~20位,且不包含特殊字符");
         }
-        if (password.length() < 8 || password.length() > 20) {
-            throw new BusinessException(ResultCode.PARAM_INVALID, "密码必须8~20位");
+        if (password.length() < 6 || password.length() > 20) {
+            throw new BusinessException(ResultCode.PARAM_INVALID, "密码必须6~20位");
         }
 
         User user = this.lambdaQuery().eq(User::getUsername, username).one();
         if (user == null) {
-            throw new BusinessException(ResultCode.USER_NOT_FOUND);
+            throw new BusinessException(ResultCode.RESOURCE_NOT_FOUND, "用户不存在");
         }
 
         boolean isMatch = BCrypt.checkpw(password, user.getPassword());
@@ -140,7 +140,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         stringRedisTemplate.opsForValue().set(
                 accessTokenRedisKey,
                 accessToken,
-                24,
+                2,
                 TimeUnit.HOURS
         );
         stringRedisTemplate.opsForValue().set(
@@ -156,7 +156,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         userLoginRespDTO.setNickName(user.getNickName());
         userLoginRespDTO.setAccessToken(accessToken);
         userLoginRespDTO.setRefreshToken(refreshToken);
-        userLoginRespDTO.setExpiresIn(86400L);
+        userLoginRespDTO.setExpiresIn(7200L);
         userLoginRespDTO.setIsWriter(user.getIsWriter());
         userLoginRespDTO.setRole(user.getRole());
         userLoginRespDTO.setClientType(clientType);
@@ -183,10 +183,6 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
 
         String cachedRefreshToken = stringRedisTemplate.opsForValue().get(refreshTokenRedisKey);
 
-        // 兼容过渡：若按多端未查到，尝试兼容读取单端旧 Key
-        if (cachedRefreshToken == null && SecurityConstants.DEFAULT_CLIENT_TYPE.equals(clientType)) {
-            cachedRefreshToken = stringRedisTemplate.opsForValue().get(RedisKeyConstants.USER_REFRESH_TOKEN_PREFIX + userId);
-        }
 
         // 校验 Redis 中的 RefreshToken 是否匹配（防伪造、防已被注销）
         if (cachedRefreshToken == null || !cachedRefreshToken.equals(refreshToken)) {
@@ -194,7 +190,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         }
         User user = this.getById(userId);
         if (user == null) {
-            throw new BusinessException(ResultCode.USER_NOT_FOUND);
+            throw new BusinessException(ResultCode.RESOURCE_NOT_FOUND,"用户不存在");
         }
 
         // 签发对应端新的 AccessToken 和 RefreshToken（滑动刷新）
@@ -234,13 +230,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                 ? loginUser.getClientType()
                 : SecurityConstants.DEFAULT_CLIENT_TYPE;
 
-        // 1. 仅删掉当前用户在当前客户端的访问令牌与刷新凭据（避免影响其他端的使用）
         stringRedisTemplate.delete(RedisKeyConstants.buildUserTokenKey(clientType, userId));
         stringRedisTemplate.delete(RedisKeyConstants.buildUserRefreshTokenKey(clientType, userId));
 
-        // 2. 若存在老单端 Key 也一并清理
-        stringRedisTemplate.delete(RedisKeyConstants.USER_TOKEN_PREFIX + userId);
-        stringRedisTemplate.delete(RedisKeyConstants.USER_REFRESH_TOKEN_PREFIX + userId);
     }
 
     @Override
@@ -261,12 +253,10 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         if (!ObjUtil.equals(newPassword, confirmPassword)) {
             throw new BusinessException(ResultCode.PARAM_INVALID, "密码与确认密码不一致");
         }
-        if (ObjUtil.equals(oldPassword, newPassword)) {
-            throw new BusinessException(ResultCode.PARAM_INVALID, "修改失败,密码与原密码一致");
-        }
+
         User user = this.getById(userId);
         if (user == null) {
-            throw new BusinessException(ResultCode.USER_NOT_FOUND);
+            throw new BusinessException(ResultCode.RESOURCE_NOT_FOUND, "用户不存在");
         }
 
         boolean isMatch = BCrypt.checkpw(oldPassword, user.getPassword());
@@ -303,9 +293,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         if (refreshKeys != null && !refreshKeys.isEmpty()) {
             stringRedisTemplate.delete(refreshKeys);
         }
-        // 兼容清理旧单端 Key
-        stringRedisTemplate.delete(RedisKeyConstants.USER_TOKEN_PREFIX + userId);
-        stringRedisTemplate.delete(RedisKeyConstants.USER_REFRESH_TOKEN_PREFIX + userId);
+
     }
 
     @Override
@@ -313,7 +301,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         Long userId = UserContextHolder.getUserId();
         User user = this.getById(userId);
         if (user == null) {
-            throw new BusinessException(ResultCode.USER_NOT_FOUND);
+            throw new BusinessException(ResultCode.RESOURCE_NOT_FOUND, "用户不存在");
         }
         UserProfileQueryRespDTO userProfileQueryRespDTO = new UserProfileQueryRespDTO();
         BeanUtil.copyProperties(user, userProfileQueryRespDTO);
@@ -340,7 +328,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         }
         User user = this.getById(userId);
         if (user == null) {
-            throw new BusinessException(ResultCode.USER_NOT_FOUND);
+            throw new BusinessException(ResultCode.RESOURCE_NOT_FOUND, "用户不存在");
         }
 
         boolean update = this.lambdaUpdate()
@@ -350,7 +338,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                 .eq(User::getId, userId)
                 .update();
         if (!update) {
-            throw new BusinessException(ResultCode.OPERATION_FAILED, "修改失败");
+            throw new BusinessException(ResultCode.OPERATION_FAILED, "修改信息失败");
         }
 
     }
@@ -383,8 +371,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     public void updateUserAssetOnOrderPaySuccess(PayOrderSuccessEvent event) {
         Long userId = event.getUserId();
         Integer skuType = event.getSkuType();
-        Integer points = event.getPoints();
-        Integer vipDays = event.getVipDays();
+        int points = event.getPoints() != null ? event.getPoints() : 0;
+        int vipDays = event.getVipDays() != null ? event.getVipDays() : 0;
         String orderNo = event.getOrderNo();
 
         Long count = userAssetLogMapper.selectCount(
@@ -407,10 +395,13 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                     .eq(User::getId, userId)
                     .update();
         } else {
-            LocalDateTime vipExpireTime = user.getVipExpireTime() == null ? LocalDateTime.now() : user.getVipExpireTime();
+            LocalDateTime vipExpireTime = user.getVipExpireTime();
+            LocalDateTime now = LocalDateTime.now();
+            LocalDateTime trueVipExpireTime = vipExpireTime == null || vipExpireTime.isBefore(now) ? now : vipExpireTime;
+
             this.lambdaUpdate()
                     .set(User::getIsVip, UserVipLevelEnum.VIP.getCode())
-                    .set(User::getVipExpireTime, vipExpireTime.plusDays(vipDays))
+                    .set(User::getVipExpireTime, trueVipExpireTime.plusDays(vipDays))
                     .eq(User::getId, userId)
                     .update();
         }
@@ -460,7 +451,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         Long userId = Long.valueOf(userIdStr);
         User user = this.getById(userId);
         if (user == null) {
-            throw new BusinessException(ResultCode.USER_NOT_FOUND);
+            throw new BusinessException(ResultCode.RESOURCE_NOT_FOUND,"用户不存在");
         }
 
         // 为目标端生成全新专属 Token (Claims 携带目标端 clientType，如 writer_web)

@@ -14,8 +14,6 @@ import com.kun.service.shelf.service.BookshelfService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
-
 @RestController
 @RequestMapping("/shelf")
 @RequiredArgsConstructor
@@ -35,9 +33,9 @@ public class ShelfController {
         return Result.success(bookShelfAddRespDTO);
     }
 
-    @DeleteMapping("/remove")
-    public Result<Void> removeBooks2Shelf(@RequestParam("bookIds") List<Long> bookIds) {
-        bookshelfService.removeBooks2Shelf(bookIds);
+    @DeleteMapping("/{bookId}")
+    public Result<Void> removeBooksShelf(@PathVariable("bookId") Long bookId) {
+        bookshelfService.removeBook2Shelf(bookId);
         return Result.success();
     }
 

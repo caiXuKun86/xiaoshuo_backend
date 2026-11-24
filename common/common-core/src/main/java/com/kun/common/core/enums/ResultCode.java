@@ -21,7 +21,7 @@ public enum ResultCode implements IResultCode {
     PARAM_INVALID(10001, "请求参数格式错误或必填项为空"),
     REQUEST_RATE_LIMIT(10002, "操作过于频繁，请稍后再试"),
     IP_BLOCKED(10003, "访问异常，当前 IP 已被临时限制"),
-    IDEMPOTENT_REPEATED(10004, "正在处理中，请勿重复提交"),
+    RESOURCE_NOT_FOUND(10004, "资源不存在"),
     SERVICE_DEGRADED(10005, "系统繁忙，核心服务正在维护中"),
 
     // ==================== 10100 ~ 10199 安全与认证鉴权 ====================
@@ -34,7 +34,7 @@ public enum ResultCode implements IResultCode {
 
 
     // ==================== 20000 ~ 29999 用户与资产服务 (User) ====================
-    USER_ALREADY_EXISTS(20001, "该用户名已被注册"),
+    USER_ALREADY_EXISTS(20001, "用户已存在"),
     USER_NOT_FOUND(20002, "用户不存在"),
     PASSWORD_ERROR(20003, "用户名或密码错误"),
     ALREADY_CHECKED_IN(20004, "今日已完成签到，请明日再来"),

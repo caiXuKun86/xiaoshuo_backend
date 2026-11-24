@@ -22,7 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
+import java.util.HashMap;
 import java.util.concurrent.TimeUnit;
 
 @Slf4j
@@ -75,7 +75,7 @@ public class BookCollectCountUpdateBatchConsumer implements MessageListenerConcu
         // 1. 针对 (userId + bookId) 进行折叠，只保留最新时间的事件
         try {
             // 步骤 1：去重/写折叠（同一个用户对同一本书多次评分，只保留时间最新的）
-            Map<Long, Integer> countMap = new TreeMap<>();
+            Map<Long, Integer> countMap = new HashMap<>();
             for (MessageExt msg : records) {
                 String msgKey = msg.getKeys();
                 // 兜底防护：如果由于历史遗留导致没有 key，则降级用 msgId 或直接跳过
@@ -102,7 +102,11 @@ public class BookCollectCountUpdateBatchConsumer implements MessageListenerConcu
 
             }
             countMap.entrySet().removeIf(entry -> entry.getValue() == 0);
-            // 步骤 2：按 bookId 聚合增量（计算这批消息给每本书增加了多少分、多少人评）
+            if(CollUtil.isEmpty(countMap)){
+                return ConsumeConcurrentlyStatus.CONSUME_SUCCESS;
+
+            }
+
 
             bookInfoService.batchUpdateBookCollectCount(countMap);
 

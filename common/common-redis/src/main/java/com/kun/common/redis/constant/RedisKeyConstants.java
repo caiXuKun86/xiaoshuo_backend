@@ -9,10 +9,6 @@ public final class RedisKeyConstants {
     private RedisKeyConstants() {
     }
 
-    /**
-     * 基础分隔符
-     */
-    public static final String SPLIT = ":";
 
     // ==================== 1. API 网关 (Gateway) ====================
     /**
@@ -22,15 +18,6 @@ public final class RedisKeyConstants {
 
 
     // ==================== 2. 用户与资产服务 (User Service) ====================
-    /**
-     * 用户访问令牌 Key: user:token:{userId} (旧单端兼容)
-     */
-    public static final String USER_TOKEN_PREFIX = "user:token:";
-
-    /**
-     * 用户双 Token 刷新凭据 Key: user:refresh_token:{userId} (旧单端兼容)
-     */
-    public static final String USER_REFRESH_TOKEN_PREFIX = "user:refresh_token:";
 
     /**
      * 多端用户访问令牌 Key 模板: user:token:{clientType}:{userId}
@@ -52,13 +39,6 @@ public final class RedisKeyConstants {
      */
     public static final String USER_ALL_REFRESH_TOKEN_PATTERN = "user:refresh_token:*:%s";
 
-    public static String buildUserTokenKey(String clientType, Long userId) {
-        return String.format(USER_TOKEN_KEY_FORMAT, clientType, userId);
-    }
-
-    public static String buildUserRefreshTokenKey(String clientType, Long userId) {
-        return String.format(USER_REFRESH_TOKEN_KEY_FORMAT, clientType, userId);
-    }
 
     /**
      * 跨端单点登录一次性 Ticket Key 前缀: sso:ticket:{ticket}
@@ -70,7 +50,13 @@ public final class RedisKeyConstants {
      */
     public static final String USER_SIGNIN_BITMAP_PREFIX = "user:signin:%s:%s";
 
+    public static String buildUserTokenKey(String clientType, Long userId) {
+        return String.format(USER_TOKEN_KEY_FORMAT, clientType, userId);
+    }
 
+    public static String buildUserRefreshTokenKey(String clientType, Long userId) {
+        return String.format(USER_REFRESH_TOKEN_KEY_FORMAT, clientType, userId);
+    }
 
     // ==================== 3. 图书与内容服务 (Book Service) ====================
     /**
@@ -169,6 +155,10 @@ public final class RedisKeyConstants {
      */
     public static final String RANK_COMPLETED = "search:rank:2";
 
+
+    // ==================== 8. 定时任务 (Task) ====================
+
+    public static final String UPDATE_VIP_STATUS="lock:task:update_vip_status";
 
 
 }

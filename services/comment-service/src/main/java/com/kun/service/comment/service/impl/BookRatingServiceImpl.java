@@ -25,6 +25,7 @@ import org.apache.rocketmq.common.message.Message;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -45,6 +46,7 @@ public class BookRatingServiceImpl extends ServiceImpl<BookRatingMapper, BookRat
     private final RedissonClient redissonClient;
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public BookRatingRespDTO bookRating(BookRatingReqDTO bookRatingReqDTO) {
         Long userId = UserContextHolder.getUserId();
         Long bookId = bookRatingReqDTO.getBookId();

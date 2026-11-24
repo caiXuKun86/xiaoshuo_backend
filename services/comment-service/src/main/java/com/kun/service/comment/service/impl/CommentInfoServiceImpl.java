@@ -413,9 +413,10 @@ public class CommentInfoServiceImpl extends ServiceImpl<CommentInfoMapper, Comme
                     .currentLikeCount(likedCount != null ? Integer.parseInt(likedCount.toString()) - 1 : 0)
                     .build();
         }
+        String bizKey = "rating_" + userId + "_" + commentId + "_" + System.currentTimeMillis();
 
         CommentLikeUpdateEvent event = new CommentLikeUpdateEvent(IdWorker.getId(), userId, commentId, action, System.currentTimeMillis());
-        Message message = new Message("comment-topic", "tag-commentLike-update", JSONUtil.toJsonStr(event).getBytes());
+        Message message = new Message("comment-topic", "tag-commentLike-update", bizKey,JSONUtil.toJsonStr(event).getBytes());
         try {
             SendResult sendResult = defaultMQProducer.send(message, 2000);
             if (sendResult.getSendStatus() != SendStatus.SEND_OK) {
@@ -424,12 +425,22 @@ public class CommentInfoServiceImpl extends ServiceImpl<CommentInfoMapper, Comme
             }
         } catch (Exception e) {
             log.error("MQ 消息发送失败，触发打分事务回滚, error: {}", e.getMessage());
+            doCallback(setKey, hashKey, action,userId,commentId);
             // 关键点：抛出业务异常，让数据库的 this.save(newRating) 自动回滚！
             throw new BusinessException(ResultCode.UNAVAILABLE_SERVICE, "评分服务繁忙，请稍后重试");
         }
         return commentLikeRespDTO;
     }
 
+    private void doCallback(String setKey, String hashKey, Integer action, Long userId, Long commentId) {
+        if (action == 1) {
+            stringRedisTemplate.opsForSet().remove(setKey, userId.toString());
+            stringRedisTemplate.opsForHash().increment(hashKey, commentId.toString(), -1);
+        } else {
+            stringRedisTemplate.opsForSet().add(setKey, userId.toString());
+            stringRedisTemplate.opsForHash().increment(hashKey, commentId.toString(), 1);
+        }
+    }
 
 
     private void checkBookAndChapter(Long bookId, Long chapterId) {

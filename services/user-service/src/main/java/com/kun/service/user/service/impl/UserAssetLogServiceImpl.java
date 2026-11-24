@@ -75,14 +75,14 @@ public class UserAssetLogServiceImpl extends ServiceImpl<UserAssetLogMapper, Use
             throw new BusinessException(ResultCode.ALREADY_CHECKED_IN);
         }
 
-        // 顺手兜底设置 90 天过期，防止长期无用 key 撑爆内存 (若是新创建的 key)
-        stringRedisTemplate.expire(key, 90, TimeUnit.DAYS);
+        // 顺手兜底设置 31 天过期，防止长期无用 key 撑爆内存 (若是新创建的 key)
+        stringRedisTemplate.expire(key, 31, TimeUnit.DAYS);
 
         try {
             // 2. 查询用户数据库行级悲观锁 (FOR UPDATE)
             User user = userMapper.selectByUserIdForUpdate(userId);
             if (user == null) {
-                throw new BusinessException(ResultCode.USER_NOT_FOUND);
+                throw new BusinessException(ResultCode.RESOURCE_NOT_FOUND,"用户不存在");
             }
 
             // 3. 根据是否是 VIP 执行策略计算积分
@@ -96,7 +96,7 @@ public class UserAssetLogServiceImpl extends ServiceImpl<UserAssetLogMapper, Use
                             .set(User::getPointBalance, newPointBalance)
                             .eq(User::getId, userId));
             if (update < 1) {
-                throw new BusinessException(ResultCode.OPERATION_FAILED, "更新用户积分余额失败");
+                throw new BusinessException(ResultCode.OPERATION_FAILED, "签到失败,请稍后重试");
             }
 
             // 5. 记录资产变动明细流水
@@ -118,9 +118,7 @@ public class UserAssetLogServiceImpl extends ServiceImpl<UserAssetLogMapper, Use
         } catch (Exception e) {
             // 6. 异常补偿机制：只有在后续业务逻辑抛异常时，才将今天的签到位补偿重置为 false
             stringRedisTemplate.opsForValue().setBit(key, dayOfMonth - 1, false);
-            log.error("用户签到事务执行失败，已补偿回滚 Redis 签到状态, userId: {}, key: {}, 原因: {}", userId, key, e.getMessage(), e);
 
-            // 7. 必须重新往外抛出异常！
             // 业务异常直接往外抛，系统未知异常包装后往外抛，确保 @Transactional 回滚生效
             if (e instanceof BusinessException) {
                 throw (BusinessException) e;
@@ -180,7 +178,7 @@ public class UserAssetLogServiceImpl extends ServiceImpl<UserAssetLogMapper, Use
 
         User user = userMapper.selectById(userId);
         if(user==null){
-            throw new BusinessException(ResultCode.USER_NOT_FOUND);
+            throw new BusinessException(ResultCode.RESOURCE_NOT_FOUND,"用户不存在");
         }
         UserWalletQueryDTO userWalletQueryDTO = new UserWalletQueryDTO();
         userWalletQueryDTO.setPointBalance(user.getPointBalance());

@@ -97,7 +97,10 @@ public class BookRatingUpdateBatchConsumer implements MessageListenerConcurrentl
                 }
                 batchList.add(event);
             }
+            if(CollUtil.isEmpty(batchList)){
+                return ConsumeConcurrentlyStatus.CONSUME_SUCCESS;
 
+            }
             bookInfoService.batchUpdateBookRating(batchList);
 
             log.info("MQ批量落盘成功，原始消息数: {}, 折叠后落盘数: {}", records.size(), batchList.size());

@@ -5,8 +5,6 @@ import cn.hutool.json.JSONUtil;
 import com.kun.service.shelf.mq.message.ReadingProgressSyncEvent;
 import com.kun.service.shelf.service.BookshelfService;
 import com.kun.service.shelf.service.ReadHistoryService;
-import lombok.AllArgsConstructor;
-import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.rocketmq.client.consumer.DefaultMQPushConsumer;
@@ -110,18 +108,5 @@ public class ProgressSyncBatchConsumer implements MessageListenerConcurrently, I
     }
 
 
-    @Data
-    @AllArgsConstructor
-    private static class RatingDelta {
-        private Integer totalScoreDelta;
-        private Integer ratingCountDelta;
 
-        public void addScore(int score) {
-            this.totalScoreDelta += score;
-        }
-
-        public void incrementCount() {
-            this.ratingCountDelta += 1;
-        }
-    }
 }

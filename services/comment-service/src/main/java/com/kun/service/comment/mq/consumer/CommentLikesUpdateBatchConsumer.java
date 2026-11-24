@@ -5,8 +5,6 @@ import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONUtil;
 import com.kun.service.comment.mq.event.CommentLikeUpdateEvent;
 import com.kun.service.comment.service.CommentLikeService;
-import lombok.AllArgsConstructor;
-import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.rocketmq.client.consumer.DefaultMQPushConsumer;
@@ -19,7 +17,6 @@ import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.*;
 import java.util.concurrent.TimeUnit;
@@ -38,7 +35,6 @@ public class CommentLikesUpdateBatchConsumer implements MessageListenerConcurren
     private static final String TAG = "tag-commentLike-update";
 
     private DefaultMQPushConsumer consumer;
-    private final TransactionTemplate transactionTemplate;
     private final CommentLikeService commentLikeService;
 
     private final StringRedisTemplate stringRedisTemplate;
@@ -139,18 +135,5 @@ public class CommentLikesUpdateBatchConsumer implements MessageListenerConcurren
     }
 
 
-    @Data
-    @AllArgsConstructor
-    private static class RatingDelta {
-        private Integer totalScoreDelta;
-        private Integer ratingCountDelta;
 
-        public void addScore(int score) {
-            this.totalScoreDelta += score;
-        }
-
-        public void incrementCount() {
-            this.ratingCountDelta += 1;
-        }
-    }
 }

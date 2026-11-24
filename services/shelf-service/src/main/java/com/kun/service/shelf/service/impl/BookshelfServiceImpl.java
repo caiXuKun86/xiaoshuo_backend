@@ -111,6 +111,7 @@ public class BookshelfServiceImpl extends ServiceImpl<BookshelfMapper, Bookshelf
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public BookShelfAddRespDTO addBook2Shelf(BookShelfAddReqDTO bookShelfAddReqDTO) {
         Long userId = UserContextHolder.getUserId();
         Long bookId = bookShelfAddReqDTO.getBookId();
@@ -188,14 +189,35 @@ public class BookshelfServiceImpl extends ServiceImpl<BookshelfMapper, Bookshelf
     }
 
     @Override
-    public void removeBooks2Shelf(List<Long> ids) {
-        if (ids == null || ids.isEmpty()) {
-            throw new BusinessException(ResultCode.PARAM_INVALID);
-        }
+    @Transactional(rollbackFor = Exception.class)
+    public void removeBook2Shelf(Long bookId) {
+
         Long userId = UserContextHolder.getUserId();
-        int count = bookshelfMapper.removeByBookIds(ids, userId);
-        if (count < 1) {
+        Bookshelf bookshelf = this.lambdaQuery()
+                .eq(Bookshelf::getBookId, bookId)
+                .eq(Bookshelf::getUserId, userId)
+                .one();
+        if (bookshelf == null) {
+            return;
+        }
+        boolean b = this.removeById(bookshelf.getId());
+        if (!b) {
             throw new BusinessException(ResultCode.OPERATION_FAILED);
+        }
+        String bizKey = "collect_" + userId + "_" + bookId + "_" + System.currentTimeMillis();
+        UpdateBookCollectEvent event = new UpdateBookCollectEvent(bookId, -1, System.currentTimeMillis());
+        Message message = new Message("shelf-topic", "tag-bookCollect-update", bizKey, JSONUtil.toJsonStr(event).getBytes());
+
+        try {
+            SendResult sendResult = defaultMQProducer.send(message, 2000);
+            if (sendResult.getSendStatus() != SendStatus.SEND_OK) {
+                log.error("RocketMQ 发送状态异常: {}", sendResult.getSendStatus());
+                throw new BusinessException(ResultCode.UNAVAILABLE_SERVICE, "收藏服务繁忙，请稍后重试");
+            }
+        } catch (Exception e) {
+            log.error("MQ 消息发送失败，触发打分事务回滚, error: {}", e.getMessage());
+            // 关键点：抛出业务异常，让数据库的 this.save(newRating) 自动回滚！
+            throw new BusinessException(ResultCode.UNAVAILABLE_SERVICE, "收藏服务繁忙，请稍后重试");
         }
 
     }

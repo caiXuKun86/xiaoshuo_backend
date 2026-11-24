@@ -3,7 +3,6 @@ package com.kun.service.pay.service.impl;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.util.RandomUtil;
 import cn.hutool.json.JSONUtil;
-import com.alipay.api.AlipayApiException;
 import com.alipay.api.AlipayClient;
 import com.alipay.api.domain.AlipayTradeCloseModel;
 import com.alipay.api.domain.AlipayTradePrecreateModel;
@@ -298,7 +297,7 @@ public class PayOrderServiceImpl extends ServiceImpl<PayOrderMapper, PayOrder>
             boolean locked = lock.tryLock(3, 10, TimeUnit.SECONDS);
             if (!locked) {
                 log.warn("获取关单锁失败，当前可能有回调在处理, orderNo={}", orderNo);
-                return;
+                throw new BusinessException(ResultCode.OPERATION_FAILED);
             }
 
             PayOrder payOrder = this.lambdaQuery()

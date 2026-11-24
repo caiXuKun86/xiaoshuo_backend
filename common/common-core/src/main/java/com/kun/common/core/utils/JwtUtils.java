@@ -18,8 +18,8 @@ public final class JwtUtils {
     private static final String SECRET_KEY_STR = "xiaoshuo-secret-key-must-be-very-long-and-secure-32chars!";
     private static final SecretKey SECRET_KEY = Keys.hmacShaKeyFor(SECRET_KEY_STR.getBytes(StandardCharsets.UTF_8));
 
-    // AccessToken 有效期 24 小时
-    public static final long ACCESS_TOKEN_EXPIRE = 24 * 60 * 60 * 1000L;
+    // AccessToken 有效期 2 小时
+    public static final long ACCESS_TOKEN_EXPIRE = 2 * 60 * 60 * 1000L;
     // RefreshToken 有效期 14 天
     public static final long REFRESH_TOKEN_EXPIRE = 14 * 24 * 60 * 60 * 1000L;
 
@@ -60,12 +60,7 @@ public final class JwtUtils {
                 .compact();
     }
 
-    /**
-     * 生成长期的 RefreshToken（向下兼容老版本，默认 user_web）
-     */
-    public static String generateRefreshToken(Long userId) {
-        return generateRefreshToken(userId, SecurityConstants.DEFAULT_CLIENT_TYPE);
-    }
+
 
     /**
      * 解析并校验 Claims

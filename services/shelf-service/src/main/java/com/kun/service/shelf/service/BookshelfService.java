@@ -13,8 +13,6 @@ import com.kun.service.shelf.dto.resp.BookShelfPageRespDTO;
 import com.kun.service.shelf.dto.resp.BookShelfSyncRespDTO;
 import com.kun.service.shelf.dto.resp.ReadingProgressQueryRespDTO;
 
-import java.util.List;
-
 /**
 * @author Lenovo
 * @description 针对表【bookshelf(用户书架表)】的数据库操作Service
@@ -26,7 +24,7 @@ public interface BookshelfService extends IService<Bookshelf> {
 
     BookShelfAddRespDTO addBook2Shelf(BookShelfAddReqDTO bookShelfAddReqDTO);
 
-    void removeBooks2Shelf(List<Long> ids);
+    void removeBook2Shelf(Long bookId);
 
     BookShelfSyncRespDTO syncProgress(BookShelfSyncReqDTO bookShelfSyncReqDTO);
 

@@ -1,5 +1,6 @@
 package com.kun.service.book.service.admin.stragety;
 
+import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.kun.common.core.enums.ChapterAuditActionEnum;
 import com.kun.common.core.enums.ChapterAuditStatusEnum;
@@ -13,7 +14,7 @@ import com.kun.common.redis.util.CacheUtil;
 import com.kun.service.book.domain.BookChapter;
 import com.kun.service.book.domain.BookInfo;
 import com.kun.service.book.mapper.BookInfoMapper;
-import com.kun.service.book.service.BookChapterService;
+import com.kun.service.book.service.user.BookChapterService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -65,18 +66,15 @@ public class ChapterOfflineHandler implements ChapterAuditHandler {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void handle(BookChapter bookChapter) {
+    public void handle(BookChapter bookChapter, String remark) {
         Long bookId = bookChapter.getBookId();
         String baseOssPath = bookChapter.getOssPath();
 
         // 1. 若此前存在驳回的 update 暂存文件，尝试清理
         if (ChapterAuditStatusEnum.REJECTED.getCode().equals(bookChapter.getAuditStatus())) {
             String updatePath = ChapterPathUtils.toUpdatePath(baseOssPath);
-            try {
-                ossTemplate.deleteFile(updatePath);
-            } catch (Exception e) {
-                log.warn("下架章节清理历史驳回文件异常, path: {}", updatePath, e);
-            }
+            ossTemplate.deleteFile(updatePath);
+
         }
 
         // 2. OSS 文件流转：将 publish 目录下的正式内容移动至 draft 目录，供作者后续重新修改或编辑
@@ -92,6 +90,7 @@ public class ChapterOfflineHandler implements ChapterAuditHandler {
         boolean update = bookChapterService.lambdaUpdate()
                 .set(BookChapter::getDisplayStatus, ChapterDisplayStatusEnum.UNPUBLISHED.getCode())
                 .set(BookChapter::getAuditStatus, ChapterAuditStatusEnum.NONE.getCode())
+                .set(StrUtil.isNotBlank(remark), BookChapter::getAuditMessage, remark)
                 .eq(BookChapter::getId, bookChapter.getId())
                 .eq(BookChapter::getDisplayStatus, ChapterDisplayStatusEnum.PUBLISHED.getCode())
                 .update();

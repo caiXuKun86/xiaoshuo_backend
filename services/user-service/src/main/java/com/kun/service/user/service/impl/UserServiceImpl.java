@@ -7,12 +7,15 @@ import cn.hutool.core.util.RandomUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.BCrypt;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.kun.api.dto.user.UserAssetsUpdateDTO;
 import com.kun.common.core.constant.SecurityConstants;
 import com.kun.common.core.context.LoginUser;
 import com.kun.common.core.context.UserContextHolder;
-import com.kun.common.core.enums.*;
+import com.kun.common.core.enums.ResultCode;
+import com.kun.common.core.enums.UserGenderEnum;
+import com.kun.common.core.enums.UserVipLevelEnum;
 import com.kun.common.core.exception.BusinessException;
 import com.kun.common.core.utils.JwtUtils;
 import com.kun.common.oss.constants.OSSConstants;
@@ -26,7 +29,6 @@ import com.kun.service.user.dto.resp.UserProfileQueryRespDTO;
 import com.kun.service.user.dto.resp.UserRegisterRespDTO;
 import com.kun.service.user.mapper.UserAssetLogMapper;
 import com.kun.service.user.mapper.UserMapper;
-import com.kun.service.user.mq.message.PayOrderSuccessEvent;
 import com.kun.service.user.service.UserService;
 import io.jsonwebtoken.Claims;
 import lombok.RequiredArgsConstructor;
@@ -190,7 +192,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         }
         User user = this.getById(userId);
         if (user == null) {
-            throw new BusinessException(ResultCode.RESOURCE_NOT_FOUND,"用户不存在");
+            throw new BusinessException(ResultCode.RESOURCE_NOT_FOUND, "用户不存在");
         }
 
         // 签发对应端新的 AccessToken 和 RefreshToken（滑动刷新）
@@ -345,81 +347,72 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void updatePoints(UserAssetsUpdateDTO updateDTO) {
+    public Integer updateUserAssets(UserAssetsUpdateDTO updateDTO) {
         Long userId = updateDTO.getUserId();
+        // 1. 防御 null 值为 0
+        int balanceChange = updateDTO.getBalanceChange() != null ? updateDTO.getBalanceChange() : 0;
+        Integer vipDays = updateDTO.getVipDays();
+        String orderNo = updateDTO.getOrderNo();
 
-        boolean update = this.lambdaUpdate()
-                .setSql("point_balance = point_balance +" + updateDTO.getBalanceChange())
-                .eq(User::getId, userId)
-                .update();
-        if (!update) {
-            throw new BusinessException(ResultCode.OPERATION_FAILED);
+        // 2. 幂等前置校验 (针对带订单号的充值场景)
+        if (StrUtil.isNotBlank(orderNo)) {
+            Long count = userAssetLogMapper.selectCount(
+                    new LambdaQueryWrapper<UserAssetLog>()
+                            .eq(UserAssetLog::getOrderNo, orderNo)
+            );
+            if (count > 0) {
+                return null;
+            }
         }
 
-        UserAssetLog userAssetLog = new UserAssetLog();
-        BeanUtil.copyProperties(updateDTO, userAssetLog);
-
-        int insert = userAssetLogMapper.insert(userAssetLog);
-        if (insert < 1) {
-            throw new BusinessException(ResultCode.OPERATION_FAILED);
-        }
-
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void updateUserAssetOnOrderPaySuccess(PayOrderSuccessEvent event) {
-        Long userId = event.getUserId();
-        Integer skuType = event.getSkuType();
-        int points = event.getPoints() != null ? event.getPoints() : 0;
-        int vipDays = event.getVipDays() != null ? event.getVipDays() : 0;
-        String orderNo = event.getOrderNo();
-
-        Long count = userAssetLogMapper.selectCount(
-                new LambdaQueryWrapper<UserAssetLog>()
-                        .eq(UserAssetLog::getOrderNo, orderNo)
-        );
-        if (count > 0) {
-            return;
-        }
-
+        // 3. 行级悲观锁锁定用户
         User user = baseMapper.selectByUserIdForUpdate(userId);
         if (user == null) {
             throw new BusinessException("用户不存在");
         }
-        int balanceBefore = user.getPointBalance(); // 变动前积分
-        int balanceAfter = balanceBefore + points; // 变动后积分
-        if (skuType.equals(SkuTypeEnum.POINT_PKG.getCode())) {
-            this.lambdaUpdate()
-                    .set(User::getPointBalance, balanceAfter)
-                    .eq(User::getId, userId)
-                    .update();
-        } else {
+
+        int balanceBefore = user.getPointBalance() != null ? user.getPointBalance() : 0;
+        int balanceAfter = balanceBefore + balanceChange;
+
+        // 4. 【关键】：扣减积分时（章节兑换）严防扣成负数！
+        if (balanceAfter < 0) {
+            throw new BusinessException(ResultCode.INSUFFICIENT_BALANCE);
+        }
+
+        // 5. 动态构建更新语句（有 VIP 才更 VIP，有积分变动才更积分）
+        LambdaUpdateWrapper<User> updateWrapper = new LambdaUpdateWrapper<User>().eq(User::getId, userId);
+
+        if (balanceChange != 0) {
+            updateWrapper.set(User::getPointBalance, balanceAfter);
+        }
+
+        if (vipDays != null && vipDays > 0) {
             LocalDateTime vipExpireTime = user.getVipExpireTime();
             LocalDateTime now = LocalDateTime.now();
-            LocalDateTime trueVipExpireTime = vipExpireTime == null || vipExpireTime.isBefore(now) ? now : vipExpireTime;
+            LocalDateTime trueVipExpireTime = (vipExpireTime == null || vipExpireTime.isBefore(now)) ? now : vipExpireTime;
 
-            this.lambdaUpdate()
-                    .set(User::getIsVip, UserVipLevelEnum.VIP.getCode())
-                    .set(User::getVipExpireTime, trueVipExpireTime.plusDays(vipDays))
-                    .eq(User::getId, userId)
-                    .update();
+            updateWrapper.set(User::getIsVip, UserVipLevelEnum.VIP.getCode())
+                    .set(User::getVipExpireTime, trueVipExpireTime.plusDays(vipDays));
         }
+
+        this.update(updateWrapper);
+
+        // 6. 记录资产与交易流水
         UserAssetLog assetLog = new UserAssetLog();
         assetLog.setUserId(userId);
-        assetLog.setChangeType(AssetChangeTypeEnum.RECHARGE.getCode());
-        assetLog.setBalanceChange(points);
+        assetLog.setChangeType(updateDTO.getChangeType());
+        assetLog.setBalanceChange(balanceChange);
         assetLog.setBalanceBefore(balanceBefore);
         assetLog.setBalanceAfter(balanceAfter);
-        assetLog.setBizId(null);
+        assetLog.setBizId(updateDTO.getBizId());
         assetLog.setOrderNo(orderNo);
-        if (SkuTypeEnum.POINT_PKG.getCode().equals(skuType)) {
-            assetLog.setTitle("充值到账");
-        } else {
-            assetLog.setTitle("VIP充值成功");
-        }
+        assetLog.setTitle(updateDTO.getTitle());
+
         userAssetLogMapper.insert(assetLog);
+        return balanceAfter;
     }
+
+
 
     @Override
     public String createSsoTicket() {
@@ -451,7 +444,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         Long userId = Long.valueOf(userIdStr);
         User user = this.getById(userId);
         if (user == null) {
-            throw new BusinessException(ResultCode.RESOURCE_NOT_FOUND,"用户不存在");
+            throw new BusinessException(ResultCode.RESOURCE_NOT_FOUND, "用户不存在");
         }
 
         // 为目标端生成全新专属 Token (Claims 携带目标端 clientType，如 writer_web)

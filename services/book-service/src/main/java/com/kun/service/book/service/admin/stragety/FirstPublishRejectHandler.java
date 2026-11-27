@@ -1,12 +1,13 @@
 package com.kun.service.book.service.admin.stragety;
 
+import cn.hutool.core.util.StrUtil;
 import com.kun.common.core.enums.ChapterAuditActionEnum;
 import com.kun.common.core.enums.ChapterAuditStatusEnum;
 import com.kun.common.core.enums.ChapterDisplayStatusEnum;
 import com.kun.common.core.enums.ResultCode;
 import com.kun.common.core.exception.BusinessException;
 import com.kun.service.book.domain.BookChapter;
-import com.kun.service.book.service.BookChapterService;
+import com.kun.service.book.service.user.BookChapterService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -36,13 +37,14 @@ public class FirstPublishRejectHandler implements ChapterAuditHandler {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void handle(BookChapter bookChapter) {
+    public void handle(BookChapter bookChapter,String remark) {
         // 1. OSS 文件保持留在 draft 目录中，供作者下次修改后重新提审
 
         // 2. 更新数据库：displayStatus 保持 UNPUBLISHED，auditStatus 置为 REJECTED
         boolean update = bookChapterService.lambdaUpdate()
                 .set(BookChapter::getDisplayStatus, ChapterDisplayStatusEnum.UNPUBLISHED.getCode())
                 .set(BookChapter::getAuditStatus, ChapterAuditStatusEnum.REJECTED.getCode())
+                .set(StrUtil.isNotBlank(remark),BookChapter::getAuditMessage,remark)
                 .eq(BookChapter::getId, bookChapter.getId())
                 .eq(BookChapter::getAuditStatus, ChapterAuditStatusEnum.PUBLISH_AUDIT.getCode())
                 .update();

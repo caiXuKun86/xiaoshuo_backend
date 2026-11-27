@@ -8,8 +8,8 @@ import com.kun.api.dto.book.ChapterDTO;
 import com.kun.common.core.result.Result;
 import com.kun.service.book.domain.BookChapter;
 import com.kun.service.book.domain.BookInfo;
-import com.kun.service.book.service.BookChapterService;
-import com.kun.service.book.service.BookInfoService;
+import com.kun.service.book.service.user.BookChapterService;
+import com.kun.service.book.service.user.BookInfoService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 

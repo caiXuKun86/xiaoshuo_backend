@@ -38,6 +38,7 @@ public enum ResultCode implements IResultCode {
     USER_NOT_FOUND(20002, "用户不存在"),
     PASSWORD_ERROR(20003, "用户名或密码错误"),
     ALREADY_CHECKED_IN(20004, "今日已完成签到，请明日再来"),
+    INSUFFICIENT_BALANCE(20005,"积分不足"),
 
     // ==================== 30000 ~ 39999 图书与内容服务 (Book) ====================
     //通用
@@ -51,7 +52,6 @@ public enum ResultCode implements IResultCode {
     CHAPTER_ALREADY_UNLOCKED(30007, "该章节已解锁，无需重复购买"),
     PAN_NAME_ALREADY_EXISTED(30008, "笔名已存在"),
     WRITER_ALREADY_REGISTER(30009, "您已经是认证作家"),
-    AUTHOR_BANNED(300010, "您已被封禁"),
 
     //作家专属
     BOOK_NAME_REPEAT(31001, "书名重复"),

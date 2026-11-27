@@ -1,6 +1,5 @@
 package com.kun.api.dto.user;
 
-import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -15,23 +14,37 @@ import java.io.Serializable;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-@Schema(description = "跨服务积分变更传输对象")
 public class UserAssetsUpdateDTO implements Serializable {
 
     private static final long serialVersionUID = 1L;
-
+    /**
+     * 用户Id
+     */
     private Long userId;
-
+    /**
+     * 积分变化
+     */
     private Integer balanceChange;
-
+    /**
+     * 变动类型
+     */
     private Integer changeType;
-
+    /**
+     * 关联业务Id
+     */
     private Long bizId;
+    /**
+     * 关联订单号
+     */
     private String orderNo;
-
+    /**
+     * 明细
+     */
     private String title;
-    private Integer balanceBefore;
-    private Integer balanceAfter;
+
+
+
+    private Integer vipDays;
 
 
 }

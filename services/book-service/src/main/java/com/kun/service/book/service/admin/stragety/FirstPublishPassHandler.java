@@ -1,5 +1,6 @@
 package com.kun.service.book.service.admin.stragety;
 
+import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.kun.common.core.enums.ChapterAuditActionEnum;
 import com.kun.common.core.enums.ChapterAuditStatusEnum;
@@ -13,7 +14,7 @@ import com.kun.common.redis.util.CacheUtil;
 import com.kun.service.book.domain.BookChapter;
 import com.kun.service.book.domain.BookInfo;
 import com.kun.service.book.mapper.BookInfoMapper;
-import com.kun.service.book.service.BookChapterService;
+import com.kun.service.book.service.user.BookChapterService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -48,7 +49,7 @@ public class FirstPublishPassHandler implements ChapterAuditHandler {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void handle(BookChapter bookChapter) {
+    public void handle(BookChapter bookChapter,String remark) {
         Long bookId = bookChapter.getBookId();
 
         // 1. 校验前置章节是否存在待审核任务，确保章节顺序发布
@@ -73,6 +74,7 @@ public class FirstPublishPassHandler implements ChapterAuditHandler {
                 .set(BookChapter::getDisplayStatus, ChapterDisplayStatusEnum.PUBLISHED.getCode())
                 .set(BookChapter::getAuditStatus, ChapterAuditStatusEnum.NONE.getCode())
                 .set(BookChapter::getPublishTime, now)
+                .set(StrUtil.isNotBlank(remark),BookChapter::getAuditMessage,remark)
                 .eq(BookChapter::getId, bookChapter.getId())
                 .eq(BookChapter::getAuditStatus, ChapterAuditStatusEnum.PUBLISH_AUDIT.getCode())
                 .update();

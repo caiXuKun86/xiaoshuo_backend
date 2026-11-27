@@ -113,6 +113,10 @@ public class BookInfo extends BaseEntity {
      */
     private Integer totalScore;
 
+    /**
+     * 总点击数
+     */
+    private Integer clickCount;
 
     /**
      * 运营状态 (0:草稿 1:上架 2:下架封禁)

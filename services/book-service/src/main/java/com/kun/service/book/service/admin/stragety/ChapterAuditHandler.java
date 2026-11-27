@@ -6,7 +6,7 @@ public interface ChapterAuditHandler {
     /**
      * 核心业务处理
      */
-    void handle(BookChapter bookChapter);
+    void handle(BookChapter bookChapter,String remark);
 
     /**
      * 策略支持的匹配维度：

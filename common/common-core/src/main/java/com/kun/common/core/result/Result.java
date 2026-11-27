@@ -1,7 +1,9 @@
 package com.kun.common.core.result;
 
+import cn.hutool.core.util.StrUtil;
 import com.kun.common.core.enums.IResultCode;
 import com.kun.common.core.enums.ResultCode;
+import com.kun.common.core.exception.BusinessException;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -90,5 +92,21 @@ public class Result<T> implements Serializable {
      */
     public boolean isSuccess() {
         return ResultCode.SUCCESS.getCode().equals(this.code);
+    }
+
+    /**
+     * 快速提取数据，若失败则原样透传服务端的业务错误信息，彻底告别三连判空
+     */
+    public T checkAndGetData() {
+        if (this.code == null || this.code != 200) {
+            throw new BusinessException(
+                    this.code != null ? this.code : ResultCode.SYSTEM_ERROR.getCode(),
+                    StrUtil.isNotBlank(this.message) ? this.message : "远程服务调用异常"
+            );
+        }
+        if (this.data == null) {
+            throw new BusinessException(ResultCode.RESOURCE_NOT_FOUND, "目标资源不存在");
+        }
+        return this.data;
     }
 }

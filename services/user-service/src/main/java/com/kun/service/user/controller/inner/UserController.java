@@ -40,12 +40,12 @@ public class UserController implements UserFeignClient {
 
     @GetMapping("/list")
     public Result<List<UserDTO>> getUserByIds(@RequestParam("userIds") Collection<Long> userIds) {
-        if(CollUtil.isEmpty(userIds)){
+        if (CollUtil.isEmpty(userIds)) {
             return Result.success(Collections.emptyList());
 
         }
         List<User> userList = userService.listByIds(userIds);
-        if(CollUtil.isEmpty(userList)){
+        if (CollUtil.isEmpty(userList)) {
             return Result.success(Collections.emptyList());
         }
         List<UserDTO> userDTOS = BeanUtil.copyToList(userList, UserDTO.class);
@@ -57,8 +57,7 @@ public class UserController implements UserFeignClient {
      */
     @PostMapping("/asset/update")
     public Result<Boolean> updateUserAsset(@RequestBody UserAssetsUpdateDTO updateDTO) {
-
-        userService.updatePoints(updateDTO);
+        userService.updateUserAssets(BeanUtil.copyProperties(updateDTO, UserAssetsUpdateDTO.class));
         return Result.success(true);
     }
 

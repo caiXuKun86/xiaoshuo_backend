@@ -1,14 +1,14 @@
 package com.kun.service.book.service.admin.stragety;
 
+import cn.hutool.core.util.StrUtil;
 import com.kun.common.core.enums.ChapterAuditActionEnum;
 import com.kun.common.core.enums.ChapterAuditStatusEnum;
 import com.kun.common.core.enums.ChapterDisplayStatusEnum;
 import com.kun.common.core.enums.ResultCode;
 import com.kun.common.core.exception.BusinessException;
 import com.kun.common.oss.template.OssTemplate;
-import com.kun.common.oss.util.ChapterPathUtils;
 import com.kun.service.book.domain.BookChapter;
-import com.kun.service.book.service.BookChapterService;
+import com.kun.service.book.service.user.BookChapterService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -39,19 +39,13 @@ public class UpdatePublishRejectHandler implements ChapterAuditHandler {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void handle(BookChapter bookChapter) {
-        // 1. 清理 update 目录下的待审暂存文件
-        String updatePath = ChapterPathUtils.toUpdatePath(bookChapter.getOssPath());
-        try {
-            ossTemplate.deleteFile(updatePath);
-        } catch (Exception e) {
-            log.warn("修改审核驳回清理 update 目录文件失败: {}", updatePath, e);
-        }
+    public void handle(BookChapter bookChapter,String remark) {
 
-        // 2. 更新数据库：displayStatus 保持 PUBLISHED 不变（读者继续正常阅读），auditStatus 置为 REJECTED
+        // 更新数据库：displayStatus 保持 PUBLISHED 不变（读者继续正常阅读），auditStatus 置为 REJECTED
         boolean update = bookChapterService.lambdaUpdate()
                 .set(BookChapter::getDisplayStatus, ChapterDisplayStatusEnum.PUBLISHED.getCode())
                 .set(BookChapter::getAuditStatus, ChapterAuditStatusEnum.REJECTED.getCode())
+                .set(StrUtil.isNotBlank(remark),BookChapter::getAuditMessage,remark)
                 .eq(BookChapter::getId, bookChapter.getId())
                 .eq(BookChapter::getAuditStatus, ChapterAuditStatusEnum.UPDATE_AUDIT.getCode())
                 .update();
@@ -62,3 +56,4 @@ public class UpdatePublishRejectHandler implements ChapterAuditHandler {
         log.info("章节修改审核驳回成功, bookId: {}, chapterId: {}", bookChapter.getBookId(), bookChapter.getId());
     }
 }
+

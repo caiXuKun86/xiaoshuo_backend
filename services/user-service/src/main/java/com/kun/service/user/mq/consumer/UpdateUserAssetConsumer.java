@@ -2,6 +2,9 @@ package com.kun.service.user.mq.consumer;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.json.JSONUtil;
+import com.kun.api.dto.user.UserAssetsUpdateDTO;
+import com.kun.common.core.enums.AssetChangeTypeEnum;
+import com.kun.common.core.enums.SkuTypeEnum;
 import com.kun.service.user.mq.message.PayOrderSuccessEvent;
 import com.kun.service.user.service.UserService;
 import lombok.RequiredArgsConstructor;
@@ -71,7 +74,16 @@ public class UpdateUserAssetConsumer implements MessageListenerConcurrently, Ini
         try {
             String body = new String(messageExt.getBody(), StandardCharsets.UTF_8);
             PayOrderSuccessEvent event = JSONUtil.toBean(body, PayOrderSuccessEvent.class);
-            userService.updateUserAssetOnOrderPaySuccess(event);
+            // 手动构建或安全转换，确保 points 映射到 balanceChange
+            UserAssetsUpdateDTO updateDTO = UserAssetsUpdateDTO.builder()
+                    .userId(event.getUserId())
+                    .orderNo(event.getOrderNo())
+                    .vipDays(event.getVipDays())
+                    .balanceChange(event.getPoints() != null ? event.getPoints() : 0)
+                    .changeType(AssetChangeTypeEnum.RECHARGE.getCode())
+                    .title(SkuTypeEnum.POINT_PKG.getCode().equals(event.getSkuType()) ? "充值到账" : "VIP充值成功")
+                    .build();
+            userService.updateUserAssets(updateDTO);
 
             return ConsumeConcurrentlyStatus.CONSUME_SUCCESS;
         } catch (DuplicateKeyException e) {

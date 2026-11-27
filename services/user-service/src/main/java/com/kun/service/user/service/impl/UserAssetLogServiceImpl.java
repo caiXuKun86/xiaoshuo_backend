@@ -1,9 +1,9 @@
 package com.kun.service.user.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.kun.api.dto.user.UserAssetsUpdateDTO;
 import com.kun.common.core.context.UserContextHolder;
 import com.kun.common.core.enums.AssetChangeTypeEnum;
 import com.kun.common.core.enums.ResultCode;
@@ -21,6 +21,7 @@ import com.kun.service.user.dto.resp.UserWalletQueryDTO;
 import com.kun.service.user.mapper.UserAssetLogMapper;
 import com.kun.service.user.mapper.UserMapper;
 import com.kun.service.user.service.UserAssetLogService;
+import com.kun.service.user.service.UserService;
 import com.kun.service.user.stragety.signReward.SignRewardStrategy;
 import com.kun.service.user.stragety.signReward.SignRewardStrategyFactory;
 import lombok.RequiredArgsConstructor;
@@ -56,6 +57,7 @@ public class UserAssetLogServiceImpl extends ServiceImpl<UserAssetLogMapper, Use
 
     private final SignRewardStrategyFactory strategyFactory;
     private final UserMapper userMapper;
+    private final UserService userService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -79,47 +81,27 @@ public class UserAssetLogServiceImpl extends ServiceImpl<UserAssetLogMapper, Use
         stringRedisTemplate.expire(key, 31, TimeUnit.DAYS);
 
         try {
-            // 2. 查询用户数据库行级悲观锁 (FOR UPDATE)
-            User user = userMapper.selectByUserIdForUpdate(userId);
+            // 2. 查询用户 VIP 级别用于计算打卡积分（普通查询即可，加锁更新交给 userService）
+            User user = userMapper.selectById(userId);
             if (user == null) {
-                throw new BusinessException(ResultCode.RESOURCE_NOT_FOUND,"用户不存在");
+                throw new BusinessException(ResultCode.RESOURCE_NOT_FOUND, "用户不存在");
             }
-
-            // 3. 根据是否是 VIP 执行策略计算积分
+            // 3. 策略工厂计算本次打卡获得的积分数额
             SignRewardStrategy strategy = strategyFactory.getStrategy(UserVipLevelEnum.of(user.getIsVip()));
             int pointsAwarded = strategy.calculatePoints();
-            int newPointBalance = user.getPointBalance() + pointsAwarded;
-
-            // 4. 更新积分余额
-            int update = userMapper.update(null,
-                    new LambdaUpdateWrapper<User>()
-                            .set(User::getPointBalance, newPointBalance)
-                            .eq(User::getId, userId));
-            if (update < 1) {
-                throw new BusinessException(ResultCode.OPERATION_FAILED, "签到失败,请稍后重试");
-            }
-
-            // 5. 记录资产变动明细流水
-            UserAssetLog userAssetLog = new UserAssetLog();
-            userAssetLog.setUserId(userId);
-            userAssetLog.setChangeType(AssetChangeTypeEnum.CHECKIN_REWARD.getCode());
-            userAssetLog.setBalanceChange(pointsAwarded);
-            userAssetLog.setBalanceBefore(user.getPointBalance());
-            userAssetLog.setBalanceAfter(newPointBalance);
-            userAssetLog.setTitle("每日签到奖励");
-
-            boolean save = this.save(userAssetLog);
-            if (!save) {
-                throw new BusinessException(ResultCode.OPERATION_FAILED, "记录签到流水失败");
-            }
-
+            //  4. 【核心调用】：统一委托给 userService 进行资产入账与写流水
+            UserAssetsUpdateDTO updateDTO = UserAssetsUpdateDTO.builder()
+                    .userId(userId)
+                    .balanceChange(pointsAwarded)
+                    .changeType(AssetChangeTypeEnum.CHECKIN_REWARD.getCode())
+                    .title("每日签到奖励")
+                    .build();
+            Integer newPointBalance = userService.updateUserAssets(updateDTO);
+            // 5. 返回结果给前端展示
             return new UserCheckinRespDTO(pointsAwarded, newPointBalance);
-
         } catch (Exception e) {
-            // 6. 异常补偿机制：只有在后续业务逻辑抛异常时，才将今天的签到位补偿重置为 false
+            // 6. 异常补偿机制：DB更新失败回滚 Redis 签到位
             stringRedisTemplate.opsForValue().setBit(key, dayOfMonth - 1, false);
-
-            // 业务异常直接往外抛，系统未知异常包装后往外抛，确保 @Transactional 回滚生效
             if (e instanceof BusinessException) {
                 throw (BusinessException) e;
             }

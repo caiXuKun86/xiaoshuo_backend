@@ -114,3 +114,6 @@ feign:
         connectTimeout: 2000 # 连接超时 2s
         readTimeout: 5000    # 读取超时 5s
         loggerLevel: BASIC
+      shelf-service:
+        connectTimeout: 500  # 书架状态为详情页非核心信息，快速失败避免拖垮详情接口
+        readTimeout: 1000

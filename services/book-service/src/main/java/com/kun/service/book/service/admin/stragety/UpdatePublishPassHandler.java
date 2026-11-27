@@ -14,7 +14,7 @@ import com.kun.common.redis.util.CacheUtil;
 import com.kun.service.book.domain.BookChapter;
 import com.kun.service.book.domain.BookInfo;
 import com.kun.service.book.mapper.BookInfoMapper;
-import com.kun.service.book.service.BookChapterService;
+import com.kun.service.book.service.user.BookChapterService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -47,7 +47,7 @@ public class UpdatePublishPassHandler implements ChapterAuditHandler {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void handle(BookChapter bookChapter) {
+    public void handle(BookChapter bookChapter,String remark) {
         Long bookId = bookChapter.getBookId();
         String baseOssPath = bookChapter.getOssPath();
         String updatePath = ChapterPathUtils.toUpdatePath(baseOssPath);
@@ -71,6 +71,7 @@ public class UpdatePublishPassHandler implements ChapterAuditHandler {
                 .set(BookChapter::getAuditStatus, ChapterAuditStatusEnum.NONE.getCode())
                 .set(BookChapter::getWordCount, newWordCount)
                 .set(BookChapter::getParagraphCount, newParagraphCount)
+                .set(StrUtil.isNotBlank(remark),BookChapter::getAuditMessage,remark)
                 .eq(BookChapter::getId, bookChapter.getId())
                 .eq(BookChapter::getAuditStatus, ChapterAuditStatusEnum.UPDATE_AUDIT.getCode())
                 .update();

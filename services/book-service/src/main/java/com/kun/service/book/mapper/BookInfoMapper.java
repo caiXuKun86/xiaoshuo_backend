@@ -2,7 +2,7 @@ package com.kun.service.book.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.kun.service.book.domain.BookInfo;
-import com.kun.service.book.dto.admin.resp.AdminBookInfoDashboardRespDTO;
+import com.kun.service.book.dto.admin.resp.BookInfoDashboardRespDTO;
 import org.apache.ibatis.annotations.Param;
 
 import java.util.Map;
@@ -15,12 +15,14 @@ import java.util.Map;
 */
 public interface BookInfoMapper extends BaseMapper<BookInfo> {
 
-    AdminBookInfoDashboardRespDTO countBookStats( @Param("serializingCode") Integer serializingCode,
+    BookInfoDashboardRespDTO countBookStats( @Param("serializingCode") Integer serializingCode,
                                                   @Param("finishedCode") Integer finishedCode,
                                                   @Param("onShelfCode") Integer onShelfCode,
                                                   @Param("bannedCode") Integer bannedCode);
 
     void batchUpdateCollectCount(@Param("countMap") Map<Long, Integer> countMap);
+
+    void batchUpdateClickCount(@Param("countMap") Map<Long, Integer> countMap);
 }
 
 

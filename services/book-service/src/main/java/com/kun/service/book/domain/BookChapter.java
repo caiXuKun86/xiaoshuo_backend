@@ -74,6 +74,10 @@ public class BookChapter extends BaseEntity {
      * 审核流水状态
      */
     private Integer auditStatus;
+    /**
+     * 审核信息
+     */
+    private String auditMessage;
 
     /**
      * 发布生效时间 (支持定时发布)

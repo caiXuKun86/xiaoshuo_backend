@@ -46,6 +46,7 @@ public class BookDTO implements Serializable {
     private Integer ratingCount;
     private BigDecimal score;
     private Integer totalScore;
+    private Integer clickCount;
 
     private Integer status;
 }

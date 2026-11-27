@@ -18,11 +18,8 @@ public class ShelfFeignClientFallbackFactory implements FallbackFactory<ShelfFei
             public Result<ShelfDTO> getShelfDTO(Long bookId, Long userId) {
                 log.error("调用 service-shelf 失败，触发降级，原因: {}", cause.getMessage());
                 // 返回兜底的默认值或友好提示
-                return Result.fail(503, "书架服务不可用(降级响应)");            }
-
-
-
-
+                return Result.fail(503, "书架服务不可用(降级响应)");
+            }
         };
     }
 }

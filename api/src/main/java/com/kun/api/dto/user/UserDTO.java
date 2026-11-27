@@ -6,6 +6,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.io.Serial;
 import java.io.Serializable;
 import java.time.LocalDateTime;
 
@@ -19,32 +20,62 @@ import java.time.LocalDateTime;
 @Schema(description = "跨服务用户基础信息传输对象")
 public class UserDTO implements Serializable {
 
+    @Serial
     private static final long serialVersionUID = 1L;
 
-    @Schema(description = "用户唯一主键 ID")
+    /**
+     * 用户主键 ID
+     */
     private Long id;
 
-    @Schema(description = "登录用户名")
+    /**
+     * 登录用户名
+     */
     private String username;
 
-    @Schema(description = "用户昵称")
+
+    /**
+     * 用户昵称 (展示用)
+     */
     private String nickName;
 
-    @Schema(description = "头像 OSS 地址")
+    /**
+     * 头像 OSS 地址
+     */
     private String avatar;
 
-    @Schema(description = "账户可用积分余额")
+    /**
+     * 性别 (0:未知 1:男 2:女)
+     */
+    private Integer gender;
+
+    /**
+     * 账户可用积分余额 (兑换章节，无符号禁止为负)
+     */
     private Integer pointBalance;
 
-    @Schema(description = "VIP 标识 (0:非VIP 1:VIP)")
+    /**
+     * VIP 标识冗余 (0:非VIP 1:VIP)
+     */
     private Integer isVip;
 
-    @Schema(description = "VIP 到期时间")
+    /**
+     * VIP 会员到期时间
+     */
     private LocalDateTime vipExpireTime;
 
-    @Schema(description = "是否认证作家 (0:否 1:是)")
+    /**
+     * 是否为认证作家 (0:否 1:是)
+     */
     private Integer isWriter;
 
-    @Schema(description = "权限角色 (user/writer/admin/super)")
+    /**
+     * 权限角色 (user/writer/admin/super)
+     */
     private String role;
+
+    /**
+     * 个人专属邀请码
+     */
+    private String invitationCode;
 }

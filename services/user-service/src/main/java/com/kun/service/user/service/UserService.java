@@ -8,7 +8,6 @@ import com.kun.service.user.dto.resp.RefreshTokenRespDTO;
 import com.kun.service.user.dto.resp.UserLoginRespDTO;
 import com.kun.service.user.dto.resp.UserProfileQueryRespDTO;
 import com.kun.service.user.dto.resp.UserRegisterRespDTO;
-import com.kun.service.user.mq.message.PayOrderSuccessEvent;
 
 /**
 * @author Lenovo
@@ -31,9 +30,9 @@ public interface UserService extends IService<User> {
 
     void updateUserProfile(UserProfileUpdateReqDTO userProfileUpdateReqDTO);
 
-    void updatePoints(UserAssetsUpdateDTO updateDTO);
 
-    void updateUserAssetOnOrderPaySuccess(PayOrderSuccessEvent event);
+
+    Integer updateUserAssets(UserAssetsUpdateDTO updateDTO);
 
     /**
      * 当前登录端申请跨端单点登录一次性 Ticket

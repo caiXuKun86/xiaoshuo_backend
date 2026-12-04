@@ -7,7 +7,7 @@ spring:
   cloud:
     nacos:
       discovery:
-        server-addr: 127.0.0.1:8848
+        server-addr: 192.168.150.101:8848
     gateway:
       discovery:
         locator:
@@ -56,7 +56,7 @@ spring:
 
   data:
     redis:
-      host: 127.0.0.1
+      host: 192.168.150.101
       port: 6379
       password: 1234
       database: 0

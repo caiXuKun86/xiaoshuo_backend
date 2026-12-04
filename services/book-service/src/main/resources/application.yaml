@@ -7,7 +7,7 @@ spring:
   cloud:
     nacos:
       discovery:
-        server-addr: 127.0.0.1:8848
+        server-addr: 192.168.150.101:8848
     openfeign:
       circuitbreaker:
         enabled: true
@@ -19,7 +19,7 @@ spring:
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
     # 根据实际情况替换数据库名（如 novel_user）
-    url: jdbc:mysql://127.0.0.1:3306/book?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    url: jdbc:mysql://192.168.150.101:3306/book?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
     username: root
     password: 1234
     hikari:
@@ -34,7 +34,7 @@ spring:
   # ========================================================
   data:
     redis:
-      host: 127.0.0.1
+      host: 192.168.150.101
       port: 6379
       password: 1234
       database: 0
@@ -93,7 +93,7 @@ oss:
   domain: https://xiao-shuo-han.oss-cn-beijing.aliyuncs.com # 自定义域名或访问域名
 rocketmq:
   # NameServer 地址（Docker 映射到本机的 9876 端口）
-  namesrv-addr: 127.0.0.1:9876
+  namesrv-addr: 192.168.150.101:9876
   producer:
     # 生产者所属组名
     group: book-producer-group

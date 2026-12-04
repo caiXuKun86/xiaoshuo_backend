@@ -7,7 +7,7 @@ import com.kun.service.book.dto.user.req.BookInfoPageReqDTO;
 import com.kun.service.book.dto.user.req.BookSearchPageReqDTO;
 import com.kun.service.book.dto.user.resp.BookInfoDetailRespDTO;
 import com.kun.service.book.dto.user.resp.BookInfoPageRespDTO;
-import com.kun.service.book.mq.event.BookRatingUpdateEvent;
+import com.kun.service.book.mq.event.BookRatingEvent;
 
 import java.util.List;
 import java.util.Map;
@@ -30,7 +30,7 @@ public interface BookInfoService extends IService<BookInfo> {
 
 
 
-    void batchUpdateBookRating(List<BookRatingUpdateEvent> batchList);
+    void batchUpdateBookRating(List<BookRatingEvent> batchList);
 
     void batchUpdateBookCollectCount(Map<Long, Integer> countMap);
 

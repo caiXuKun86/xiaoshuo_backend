@@ -71,7 +71,7 @@ public class UpdatePublishPassHandler implements ChapterAuditHandler {
                 .set(BookChapter::getAuditStatus, ChapterAuditStatusEnum.NONE.getCode())
                 .set(BookChapter::getWordCount, newWordCount)
                 .set(BookChapter::getParagraphCount, newParagraphCount)
-                .set(StrUtil.isNotBlank(remark),BookChapter::getAuditMessage,remark)
+                .set(BookChapter::getAuditMessage, StrUtil.isNotBlank(remark) ? remark : "")
                 .eq(BookChapter::getId, bookChapter.getId())
                 .eq(BookChapter::getAuditStatus, ChapterAuditStatusEnum.UPDATE_AUDIT.getCode())
                 .update();

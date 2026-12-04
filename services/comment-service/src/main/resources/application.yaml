@@ -86,7 +86,7 @@ knife4j:
 rocketmq:
   namesrv-addr: 127.0.0.1:9876
   producer:
-    group: comment_producer_group
+    group: comment-producer-group
     send-timeout: 3000
     retry-times: 2
 

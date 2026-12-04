@@ -2,6 +2,7 @@ package com.kun.service.book.mq.consumer;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.json.JSONUtil;
+import com.kun.common.core.constant.RocketMQConstants;
 import com.kun.service.book.mq.event.BookClickEvent;
 import com.kun.service.book.service.user.BookInfoService;
 import lombok.RequiredArgsConstructor;
@@ -16,6 +17,7 @@ import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -29,9 +31,9 @@ public class BookClickConsumer implements MessageListenerConcurrently, Initializ
     private String namesrvAddr;
 
     // 当前消费者专属配置
-    private static final String CONSUMER_GROUP = "book-click-consumer-group";
-    private static final String TOPIC = "book-topic";
-    private static final String TAG = "tag-click";
+    private static final String CONSUMER_GROUP = RocketMQConstants.BOOK_CLICK_CONSUMER_GROUP;
+    private static final String TOPIC = RocketMQConstants.BOOK_TOPIC;
+    private static final String TAG = RocketMQConstants.BOOK_CLICK_TAG;
 
     private DefaultMQPushConsumer consumer;
     private final BookInfoService bookInfoService;
@@ -41,6 +43,7 @@ public class BookClickConsumer implements MessageListenerConcurrently, Initializ
     public void afterPropertiesSet() throws Exception {
         consumer = new DefaultMQPushConsumer(CONSUMER_GROUP);
         consumer.setNamesrvAddr(namesrvAddr);
+        consumer.setVipChannelEnabled(false);
         consumer.subscribe(TOPIC, TAG);
 
         // 设置并发线程数
@@ -82,6 +85,8 @@ public class BookClickConsumer implements MessageListenerConcurrently, Initializ
             if (CollUtil.isEmpty(countMap)) {
                 return ConsumeConcurrentlyStatus.CONSUME_SUCCESS;
             }
+            // MyBatis-Plus 会对参数 Map 调用 containsKey(String)，直接传 TreeMap<Long, Integer> 会触发 ClassCastException
+            bookInfoService.updateBookClickBatch(new LinkedHashMap<>(countMap));
 
 
             log.info("MQ批量落盘成功，原始消息数: {}, 折叠后落盘数: {}", records.size(), countMap.size());

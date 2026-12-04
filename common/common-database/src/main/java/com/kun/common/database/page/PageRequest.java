@@ -1,5 +1,6 @@
 package com.kun.common.database.page;
 
+import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.metadata.OrderItem;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.kun.common.core.constant.NovelConstants;
@@ -85,9 +86,10 @@ public class PageRequest implements Serializable {
         if (StringUtils.hasText(this.sortField)) {
             // 防 SQL 注入校验（只允许大小写字母、数字和下划线）
             if (this.sortField.matches("^[a-zA-Z0-9_]+$")) {
+                String column = StrUtil.toUnderlineCase(this.sortField);
                 page.addOrder(Boolean.TRUE.equals(this.isAsc)
-                        ? OrderItem.asc(this.sortField)
-                        : OrderItem.desc(this.sortField));
+                        ? OrderItem.asc(column)
+                        : OrderItem.desc(column));
             }
         }
         return page;

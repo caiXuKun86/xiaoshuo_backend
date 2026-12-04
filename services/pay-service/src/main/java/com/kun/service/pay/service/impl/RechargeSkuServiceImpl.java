@@ -5,7 +5,7 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.kun.common.core.enums.SkuStatusEnum;
 import com.kun.common.core.enums.SkuTypeEnum;
 import com.kun.service.pay.domain.RechargeSku;
-import com.kun.service.pay.dto.resp.SkuListQueryRespDTO;
+import com.kun.service.pay.dto.user.resp.SkuListQueryRespDTO;
 import com.kun.service.pay.mapper.RechargeSkuMapper;
 import com.kun.service.pay.service.RechargeSkuService;
 import org.springframework.stereotype.Service;

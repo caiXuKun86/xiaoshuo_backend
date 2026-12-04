@@ -86,7 +86,7 @@ knife4j:
 rocketmq:
   namesrv-addr: 127.0.0.1:9876
   producer:
-    group: pay_producer_group
+    group: pay-producer-group
     send-timeout: 3000
     retry-times: 0
 

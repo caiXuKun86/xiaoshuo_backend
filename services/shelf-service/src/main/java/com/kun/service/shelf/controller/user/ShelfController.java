@@ -3,7 +3,6 @@ package com.kun.service.shelf.controller.user;
 import com.kun.common.core.result.Result;
 import com.kun.common.database.page.PageResult;
 import com.kun.service.shelf.dto.user.req.BookShelfAddReqDTO;
-import com.kun.service.shelf.dto.user.req.BookShelfMergeReqDTO;
 import com.kun.service.shelf.dto.user.req.BookShelfPageReqDTO;
 import com.kun.service.shelf.dto.user.req.BookShelfSyncReqDTO;
 import com.kun.service.shelf.dto.user.resp.BookShelfAddRespDTO;
@@ -49,11 +48,6 @@ public class ShelfController {
     public Result<ReadingProgressQueryRespDTO> getProgress(@PathVariable("bookId") Long bookId) {
         ReadingProgressQueryRespDTO readingProgressQueryRespDTO = bookshelfService.getProgressByBookId(bookId);
         return Result.success(readingProgressQueryRespDTO);
-    }
-    @PostMapping("/merge")
-    public Result<Void> mergeShelf(@RequestBody BookShelfMergeReqDTO bookShelfMergeReqDTO){
-        bookshelfService.mergeShelf(bookShelfMergeReqDTO);
-        return Result.success();
     }
 
 

@@ -16,4 +16,45 @@
     <sql id="Base_Column_List">
         id,user_id,book_id,score,create_time,update_time
     </sql>
+
+    <select id="selectBookRatingDetail" resultType="com.kun.service.comment.dto.user.resp.BookRatingDetailRespDTO">
+        SELECT
+            #{bookId} AS bookId,
+            t.total_count AS ratingCount,
+            t.avg_score AS score,
+            t.has_rated AS hasRated,
+            t.user_score AS userScore,
+            t.one_star_percent AS oneStarPercent,
+            t.two_star_percent AS twoStarPercent,
+            t.three_star_percent AS threeStarPercent,
+            t.four_star_percent AS fourStarPercent,
+            CASE
+                WHEN t.total_count = 0 THEN 0.0
+                ELSE GREATEST(
+                    0.0,
+                    100.0 - t.one_star_percent - t.two_star_percent - t.three_star_percent - t.four_star_percent
+                )
+            END AS fiveStarPercent
+        FROM (
+            SELECT
+                COUNT(*) AS total_count,
+                COALESCE(ROUND(AVG(COALESCE(score, 0)), 1), 0.0) AS avg_score,
+                <choose>
+                    <when test="userId != null">
+                        COALESCE(MAX(CASE WHEN user_id = #{userId} THEN 1 ELSE 0 END), 0) AS has_rated,
+                        MAX(CASE WHEN user_id = #{userId} THEN score END) AS user_score,
+                    </when>
+                    <otherwise>
+                        0 AS has_rated,
+                        NULL AS user_score,
+                    </otherwise>
+                </choose>
+                COALESCE(ROUND(SUM(CASE WHEN score = 1 THEN 1 ELSE 0 END) * 100.0 / NULLIF(COUNT(*), 0), 1), 0.0) AS one_star_percent,
+                COALESCE(ROUND(SUM(CASE WHEN score = 2 THEN 1 ELSE 0 END) * 100.0 / NULLIF(COUNT(*), 0), 1), 0.0) AS two_star_percent,
+                COALESCE(ROUND(SUM(CASE WHEN score = 3 THEN 1 ELSE 0 END) * 100.0 / NULLIF(COUNT(*), 0), 1), 0.0) AS three_star_percent,
+                COALESCE(ROUND(SUM(CASE WHEN score = 4 THEN 1 ELSE 0 END) * 100.0 / NULLIF(COUNT(*), 0), 1), 0.0) AS four_star_percent
+            FROM book_rating
+            WHERE book_id = #{bookId}
+        ) t
+    </select>
 </mapper>

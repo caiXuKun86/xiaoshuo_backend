@@ -16,6 +16,7 @@ import com.alipay.api.response.AlipayTradeQueryResponse;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.kun.common.core.constant.RocketMQConstants;
 import com.kun.common.core.context.UserContextHolder;
 import com.kun.common.core.enums.OrderStatusEnum;
 import com.kun.common.core.enums.PayChannelEnum;
@@ -29,11 +30,11 @@ import com.kun.service.pay.domain.PayFlow;
 import com.kun.service.pay.domain.PayLocalMessage;
 import com.kun.service.pay.domain.PayOrder;
 import com.kun.service.pay.domain.RechargeSku;
-import com.kun.service.pay.dto.req.OrderCreateReqDTO;
-import com.kun.service.pay.dto.req.OrderPageReqDTO;
-import com.kun.service.pay.dto.resp.OrderCreateRespDTO;
-import com.kun.service.pay.dto.resp.OrderPageRespDTO;
-import com.kun.service.pay.dto.resp.OrderStatusQueryRespDTO;
+import com.kun.service.pay.dto.user.req.OrderCreateReqDTO;
+import com.kun.service.pay.dto.user.req.OrderPageReqDTO;
+import com.kun.service.pay.dto.user.resp.OrderCreateRespDTO;
+import com.kun.service.pay.dto.user.resp.OrderPageRespDTO;
+import com.kun.service.pay.dto.user.resp.OrderStatusQueryRespDTO;
 import com.kun.service.pay.mapper.PayFlowMapper;
 import com.kun.service.pay.mapper.PayLocalMessageMapper;
 import com.kun.service.pay.mapper.PayOrderMapper;
@@ -93,7 +94,6 @@ public class PayOrderServiceImpl extends ServiceImpl<PayOrderMapper, PayOrder>
         Long skuId = orderCreateReqDTO.getSkuId();
         Long userId = UserContextHolder.getUserId();
         Integer payChannel = orderCreateReqDTO.getPayChannel();
-        String payScene = orderCreateReqDTO.getPayScene();
         // 1. 分布式防重锁：同一用户同一套餐 3 秒内禁止重复连续点击
         String lockKey = RedisKeyConstants.PAY_ORDER_LOCK_PREFIX + userId + ":" + skuId;
         RLock lock = redissonClient.getLock(lockKey);
@@ -224,12 +224,12 @@ public class PayOrderServiceImpl extends ServiceImpl<PayOrderMapper, PayOrder>
 
     private void sendOrderDelayCloseMessage(String orderNo) {
         Message message = new Message(
-                "pay_topic",
-                "tag_order_timeout",
+                RocketMQConstants.PAY_TOPIC,
+                RocketMQConstants.PAY_ORDER_TIMEOUT_TAG,
                 orderNo,
                 orderNo.getBytes(StandardCharsets.UTF_8)
         );
-        message.setDelayTimeSec(15 * 60);
+        message.setDelayTimeSec(RocketMQConstants.PAY_ORDER_TIMEOUT_DELAY_SECONDS);
         try {
             SendResult sendResult = defaultMQProducer.send(message);
             if (!sendResult.getSendStatus().equals(SendStatus.SEND_OK)) {
@@ -314,7 +314,7 @@ public class PayOrderServiceImpl extends ServiceImpl<PayOrderMapper, PayOrder>
             }
             boolean isPaid = checkAlipayIsPaid(orderNo);
             if (isPaid) {
-                log.warn("订单在超时临界点已付款成功，放弃关单！转入正常入账流程, orderNo={}", orderNo);
+                log.warn("订单在超时临界点已付款成功，已触发补偿入账并放弃关单, orderNo={}", orderNo);
                 return;
             }
             closeAlipayTrade(orderNo);
@@ -387,6 +387,9 @@ public class PayOrderServiceImpl extends ServiceImpl<PayOrderMapper, PayOrder>
         request.setBizModel(model);
         try {
             AlipayTradeQueryResponse response = alipayClient.execute(request);
+            if (response == null) {
+                throw new BusinessException(ResultCode.PAY_CHANNEL_TIMEOUT, "支付宝查单响应为空");
+            }
             if (response.isSuccess()) {
                 String tradeStatus = response.getTradeStatus();
                 // 支付宝返回已支付成功，但本地异步回调可能丢失/延迟，立即触发本地完成入账
@@ -398,12 +401,21 @@ public class PayOrderServiceImpl extends ServiceImpl<PayOrderMapper, PayOrder>
                     );
                     return true;
                 }
+                return false;
             }
+            // ACQ.TRADE_NOT_EXIST 说明用户未扫码，支付宝端无交易记录，可正常走关单流程
+            if ("ACQ.TRADE_NOT_EXIST".equals(response.getSubCode())) {
+                return false;
+            }
+            log.warn("关单前查单返回异常状态，暂不关单等待重试, orderNo={}, subCode={}, subMsg={}",
+                    orderNo, response.getSubCode(), response.getSubMsg());
+            throw new BusinessException(ResultCode.PAY_CHANNEL_TIMEOUT, "支付宝查单失败，暂不关单");
+        } catch (BusinessException e) {
+            throw e;
         } catch (Exception e) {
-            log.warn("查单异常, orderNo={}", orderNo, e);
+            log.warn("关单前查单异常，暂不关单等待重试, orderNo={}", orderNo, e);
+            throw new BusinessException(ResultCode.PAY_CHANNEL_TIMEOUT, "支付宝查单异常");
         }
-        return false;
-
     }
 
     private void syncStatusFromAlipay(PayOrder payOrder) {
@@ -494,9 +506,9 @@ public class PayOrderServiceImpl extends ServiceImpl<PayOrderMapper, PayOrder>
 
         PayLocalMessage message = new PayLocalMessage();
         message.setMessageId("MSG_RECHARGE_" + orderNo); // 强规则唯一 ID
-        message.setBizType("tag_order_pay_success");
+        message.setBizType(RocketMQConstants.PAY_ORDER_SUCCESS_TAG);
         message.setBizOrderNo(orderNo);
-        message.setTopic("pay_topic");
+        message.setTopic(RocketMQConstants.PAY_TOPIC);
 
         // 构造发送给 user-service 加积分/加VIP 的消息体
         PayOrderSuccessEvent event = new PayOrderSuccessEvent();

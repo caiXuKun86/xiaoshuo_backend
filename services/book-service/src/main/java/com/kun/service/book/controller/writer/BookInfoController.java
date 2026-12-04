@@ -1,6 +1,5 @@
 package com.kun.service.book.controller.writer;
 
-import cn.hutool.core.bean.BeanUtil;
 import com.kun.common.core.result.Result;
 import com.kun.common.oss.template.OssTemplate;
 import com.kun.service.book.dto.writer.req.BookInfoUpdateReqDTO;
@@ -33,7 +32,8 @@ public class BookInfoController {
 
     @GetMapping("/list")
     public Result<List<BookInfoListRespDTO>> queryMyBookInfoPage() {
-        return Result.success(BeanUtil.copyToList(bookInfoService.list(),BookInfoListRespDTO.class));
+        List<BookInfoListRespDTO> result = bookInfoService.queryMyBookInfoPage();
+        return Result.success(result);
     }
 
     @GetMapping("/{bookId}")

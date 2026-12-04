@@ -3,6 +3,7 @@ package com.kun.service.user.mq.consumer;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.json.JSONUtil;
 import com.kun.api.dto.user.UserAssetsUpdateDTO;
+import com.kun.common.core.constant.RocketMQConstants;
 import com.kun.common.core.enums.AssetChangeTypeEnum;
 import com.kun.common.core.enums.SkuTypeEnum;
 import com.kun.service.user.mq.message.PayOrderSuccessEvent;
@@ -32,9 +33,9 @@ public class UpdateUserAssetConsumer implements MessageListenerConcurrently, Ini
     private String namesrvAddr;
 
     // 当前消费者专属配置
-    private static final String CONSUMER_GROUP = "user-asset-update-consumer-group";
-    private static final String TOPIC = "pay_topic";
-    private static final String TAG = "tag_order_pay_success";
+    private static final String CONSUMER_GROUP = RocketMQConstants.USER_ASSET_UPDATE_CONSUMER_GROUP;
+    private static final String TOPIC = RocketMQConstants.PAY_TOPIC;
+    private static final String TAG = RocketMQConstants.PAY_ORDER_SUCCESS_TAG;
 
     private DefaultMQPushConsumer consumer;
     private final UserService userService;
@@ -45,6 +46,7 @@ public class UpdateUserAssetConsumer implements MessageListenerConcurrently, Ini
     public void afterPropertiesSet() throws Exception {
         consumer = new DefaultMQPushConsumer(CONSUMER_GROUP);
         consumer.setNamesrvAddr(namesrvAddr);
+        consumer.setVipChannelEnabled(false);
         consumer.subscribe(TOPIC, TAG);
 
         // 设置并发线程数

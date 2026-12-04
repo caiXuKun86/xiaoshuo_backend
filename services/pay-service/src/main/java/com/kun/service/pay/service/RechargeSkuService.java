@@ -2,7 +2,7 @@ package com.kun.service.pay.service;
 
 import com.kun.service.pay.domain.RechargeSku;
 import com.baomidou.mybatisplus.extension.service.IService;
-import com.kun.service.pay.dto.resp.SkuListQueryRespDTO;
+import com.kun.service.pay.dto.user.resp.SkuListQueryRespDTO;
 
 /**
 * @author Lenovo

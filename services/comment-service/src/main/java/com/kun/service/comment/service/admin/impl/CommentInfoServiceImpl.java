@@ -1,0 +1,150 @@
+package com.kun.service.comment.service.admin.impl;
+
+import cn.hutool.core.bean.BeanUtil;
+import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.StrUtil;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.kun.api.client.BookFeignClient;
+import com.kun.common.core.enums.CommentStatusEnum;
+import com.kun.common.core.enums.ResultCode;
+import com.kun.common.core.exception.BusinessException;
+import com.kun.common.database.page.PageResult;
+import com.kun.service.comment.domain.CommentInfo;
+import com.kun.service.comment.dto.admin.req.CommentInfoPageReqDTO;
+import com.kun.service.comment.dto.admin.resp.CommentInfoDetailPageRespDTO;
+import com.kun.service.comment.dto.admin.resp.CommentInfoPageRespDTO;
+import com.kun.service.comment.mapper.CommentInfoMapper;
+import com.kun.service.comment.service.user.CommentParagraphStatService;
+import com.kun.service.comment.service.admin.CommentInfoService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+import java.util.List;
+import java.util.stream.Collectors;
+
+/**
+ * @author Lenovo
+ * @description 针对表【comment_info(评论互动主表)】的数据库操作Service实现
+ * @createDate 2026-10-02 19:42:59
+ */
+@Slf4j
+@RequiredArgsConstructor
+@Service("adminCommentInfoServiceImpl")
+public class CommentInfoServiceImpl extends ServiceImpl<CommentInfoMapper, CommentInfo> implements CommentInfoService {
+
+    private final BookFeignClient bookFeignClient;
+    private final CommentParagraphStatService commentParagraphStatService;
+
+    @Override
+    public PageResult<CommentInfoPageRespDTO> queryCommentInfoPage(CommentInfoPageReqDTO reqDTO) {
+
+        Long bookId = reqDTO.getBookId();
+        Long chapterId = reqDTO.getChapterId();
+        Integer commentType = reqDTO.getCommentType();
+        Integer status = reqDTO.getStatus();
+        Boolean rootOnly = reqDTO.getRootOnly();
+        String keyWord = reqDTO.getKeyWord();
+        String userNickName = reqDTO.getUserNickName();
+        Long userId = reqDTO.getUserId();
+
+        LambdaQueryWrapper<CommentInfo> queryWrapper = new LambdaQueryWrapper<>();
+
+        queryWrapper.eq(bookId != null, CommentInfo::getBookId, reqDTO.getBookId())
+                .eq(chapterId != null, CommentInfo::getChapterId, chapterId)
+                .eq(commentType != null, CommentInfo::getCommentType, commentType)
+                .eq(rootOnly != null && rootOnly, CommentInfo::getRootId, 0L)   // 核心：只查顶级根评论！
+                .eq(status != null, CommentInfo::getStatus, status)
+                .eq(userId != null, CommentInfo::getUserId, userId)
+                .likeRight(StrUtil.isNotBlank(keyWord), CommentInfo::getContent, keyWord)
+                .likeRight(StrUtil.isNotBlank(userNickName), CommentInfo::getUserNickname, userNickName);
+
+        // 5. 排序规则：若未传自定义排序，默认按更新时间倒序
+        if (!StringUtils.hasText(reqDTO.getSortField())) {
+            queryWrapper.orderByDesc(CommentInfo::getCreateTime);
+        }
+
+        // 6. 执行分页查询
+        Page<CommentInfo> page = this.page(reqDTO.toPage(), queryWrapper);
+        List<CommentInfo> records = page.getRecords();
+        List<Long> rootIds = records.stream().map(CommentInfo::getId).collect(Collectors.toList());
+        if (CollUtil.isEmpty(rootIds)) {
+            return PageResult.empty();
+        }
+
+
+        return PageResult.of(page, commentInfo -> BeanUtil.copyProperties(commentInfo, CommentInfoPageRespDTO.class));
+    }
+
+    @Override
+    public CommentInfoDetailPageRespDTO queryCommentInfoDetail(Long commentId) {
+        CommentInfo commentInfo = this.getById(commentId);
+        if (commentInfo == null) {
+            throw new BusinessException(ResultCode.COMMENT_NOT_FOUND);
+        }
+        CommentInfoDetailPageRespDTO dto = BeanUtil.copyProperties(commentInfo, CommentInfoDetailPageRespDTO.class);
+        if (commentInfo.getReplyCount() > 0) {
+            List<CommentInfo> replyList = this.lambdaQuery()
+                    .eq(CommentInfo::getParentId, commentInfo.getId())
+                    .list();
+            if (CollUtil.isNotEmpty(replyList)) {
+                dto.setReplies(replyList.stream().map(reply ->
+                        BeanUtil.copyProperties(reply, CommentInfoDetailPageRespDTO.Reply.class)
+                ).toList());
+            }
+        }
+        return dto;
+
+
+    }
+
+
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteCommentInfo(Long commentId) {
+        CommentInfo commentInfo = this.getById(commentId);
+        if (commentInfo == null || commentInfo.getStatus().equals(CommentStatusEnum.NORMAL.getCode())) {
+            throw new BusinessException(ResultCode.COMMENT_NOT_FOUND);
+        }
+        boolean update = this.lambdaUpdate()
+                .eq(CommentInfo::getId, commentId)
+                .set(CommentInfo::getStatus, CommentStatusEnum.BANNED.getCode())
+                .update();
+        if (!update) {
+            throw new BusinessException(ResultCode.OPERATION_FAILED);
+        }
+        if (commentInfo.getRootId() != 0) {
+            //rootId 回复数量+1
+            boolean update1 = this.lambdaUpdate()
+                    .setSql("reply_count = reply_count - 1")
+                    .eq(CommentInfo::getId, commentInfo.getRootId())
+                    .update();
+            if (!update1) {
+                throw new BusinessException(ResultCode.OPERATION_FAILED);
+            }
+        }
+        // 若回复的是段落评论吐槽，同样递增该段落气泡统计
+        if (Integer.valueOf(3).equals(commentInfo.getCommentType())
+                && commentInfo.getParagraphIndex() != null
+                && commentInfo.getParagraphIndex() > 0) {
+            commentParagraphStatService.incrParagraphCommentCount(
+                    commentInfo.getBookId(),
+                    commentInfo.getChapterId(),
+                    commentInfo.getParagraphIndex(),
+                    false
+            );
+        }
+    }
+
+
+
+}
+
+
+
+

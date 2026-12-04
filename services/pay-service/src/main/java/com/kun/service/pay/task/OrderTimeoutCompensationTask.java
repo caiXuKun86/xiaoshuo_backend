@@ -37,8 +37,12 @@ public class OrderTimeoutCompensationTask {
 
         log.warn("【补偿触发】扫描到 {} 笔超时未关闭订单，开始补偿关单...", timeoutOrders.size());
         for (PayOrder order : timeoutOrders) {
-            // 统一复用你的安全关单逻辑
-            payOrderService.closeTimeoutOrder(order.getOrderNo());
+            try {
+                // 统一复用你的安全关单逻辑
+                payOrderService.closeTimeoutOrder(order.getOrderNo());
+            } catch (Exception e) {
+                log.error("补偿关单处理异常，等待下次定时任务重试, orderNo={}", order.getOrderNo(), e);
+            }
         }
 
 

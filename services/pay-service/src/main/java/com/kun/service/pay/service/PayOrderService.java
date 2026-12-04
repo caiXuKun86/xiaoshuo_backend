@@ -3,11 +3,11 @@ package com.kun.service.pay.service;
 import com.kun.common.database.page.PageResult;
 import com.kun.service.pay.domain.PayOrder;
 import com.baomidou.mybatisplus.extension.service.IService;
-import com.kun.service.pay.dto.req.OrderCreateReqDTO;
-import com.kun.service.pay.dto.req.OrderPageReqDTO;
-import com.kun.service.pay.dto.resp.OrderCreateRespDTO;
-import com.kun.service.pay.dto.resp.OrderPageRespDTO;
-import com.kun.service.pay.dto.resp.OrderStatusQueryRespDTO;
+import com.kun.service.pay.dto.user.req.OrderCreateReqDTO;
+import com.kun.service.pay.dto.user.req.OrderPageReqDTO;
+import com.kun.service.pay.dto.user.resp.OrderCreateRespDTO;
+import com.kun.service.pay.dto.user.resp.OrderPageRespDTO;
+import com.kun.service.pay.dto.user.resp.OrderStatusQueryRespDTO;
 
 /**
 * @author Lenovo

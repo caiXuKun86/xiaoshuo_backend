@@ -74,7 +74,7 @@ public class FirstPublishPassHandler implements ChapterAuditHandler {
                 .set(BookChapter::getDisplayStatus, ChapterDisplayStatusEnum.PUBLISHED.getCode())
                 .set(BookChapter::getAuditStatus, ChapterAuditStatusEnum.NONE.getCode())
                 .set(BookChapter::getPublishTime, now)
-                .set(StrUtil.isNotBlank(remark),BookChapter::getAuditMessage,remark)
+                .set(BookChapter::getAuditMessage, StrUtil.isNotBlank(remark) ? remark : "")
                 .eq(BookChapter::getId, bookChapter.getId())
                 .eq(BookChapter::getAuditStatus, ChapterAuditStatusEnum.PUBLISH_AUDIT.getCode())
                 .update();

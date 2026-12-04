@@ -156,9 +156,14 @@ public final class RedisKeyConstants {
     public static final String RANK_COMPLETED = "search:rank:2";
 
 
-    // ==================== 8. 定时任务 (Task) ====================
+    // ==================== 8. 定时任务与消息防重 (Task & MQ) ====================
 
     public static final String UPDATE_VIP_STATUS="lock:task:update_vip_status";
+
+    /**
+     * RocketMQ 消费端幂等防重 Key 模板: mq:dedup:{consumerGroup}:{msgKey}
+     */
+    public static final String MQ_DEDUP_KEY_FORMAT = "mq:dedup:%s:%s";
 
 
 }

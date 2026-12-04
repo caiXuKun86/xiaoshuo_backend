@@ -93,16 +93,14 @@ oss:
   domain: https://xiao-shuo-han.oss-cn-beijing.aliyuncs.com # 自定义域名或访问域名
 rocketmq:
   # NameServer 地址（Docker 映射到本机的 9876 端口）
-  name-server: 127.0.0.1:9876
+  namesrv-addr: 127.0.0.1:9876
   producer:
     # 生产者所属组名
     group: book-producer-group
     # 发送超时时间（毫秒）
-    send-message-timeout: 3000
+    send-timeout: 3000
     # 消息发送失败重试次数
-    retry-times-when-send-failed: 2
-    # 关键：关闭 VIP 通道，避免刚才遇到的 10909 端口连接失败
-    send-message-with-vip-channel-enable: false
+    retry-times: 2
 
 feign:
   httpclient:

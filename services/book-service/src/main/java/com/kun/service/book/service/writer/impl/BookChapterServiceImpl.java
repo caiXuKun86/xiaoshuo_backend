@@ -72,11 +72,12 @@ public class BookChapterServiceImpl extends ServiceImpl<BookChapterMapper, BookC
         String ossPath;
         if (ChapterDisplayStatusEnum.UNPUBLISHED.getCode().equals(displayStatus)) {
             ossPath = ChapterPathUtils.toDraftPath(basePath);
-        } else if (ChapterAuditStatusEnum.NONE.getCode().equals(auditStatus) || ChapterAuditStatusEnum.REJECTED.getCode().equals(auditStatus)) {
+        } else if (ChapterAuditStatusEnum.NONE.getCode().equals(auditStatus)) {
             ossPath = ChapterPathUtils.toPublishPath(basePath);
         } else {
-            if (type.equals("update")) {
-                ossPath = ChapterPathUtils.toUpdatePath(basePath);
+            if ("update".equals(type)) {
+                String updatePath = ChapterPathUtils.toUpdatePath(basePath);
+                ossPath = ossTemplate.doesObjectExist(updatePath) ? updatePath : ChapterPathUtils.toPublishPath(basePath);
             } else {
                 ossPath = ChapterPathUtils.toPublishPath(basePath);
             }

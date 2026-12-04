@@ -5,8 +5,11 @@ import com.kun.service.book.domain.BookInfo;
 import com.kun.service.book.dto.writer.req.BookInfoUpdateReqDTO;
 import com.kun.service.book.dto.writer.req.BookPublishReqDTO;
 import com.kun.service.book.dto.writer.resp.BookInfoDetailRespDTO;
+import com.kun.service.book.dto.writer.resp.BookInfoListRespDTO;
 import com.kun.service.book.dto.writer.resp.BookPublishRespDTO;
 import com.kun.service.book.dto.writer.resp.BookStatsRespDTO;
+
+import java.util.List;
 
 /**
  * @author Lenovo
@@ -26,4 +29,6 @@ public interface BookInfoService extends IService<BookInfo> {
     void overBook(Long bookId);
 
     BookStatsRespDTO queryBookStats();
+
+    List<BookInfoListRespDTO> queryMyBookInfoPage();
 }

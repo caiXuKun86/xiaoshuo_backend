@@ -9,9 +9,9 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.kun.api.client.ShelfFeignClient;
 import com.kun.api.dto.shelf.ShelfDTO;
+import com.kun.common.core.constant.RocketMQConstants;
 import com.kun.common.core.context.UserContextHolder;
 import com.kun.common.core.enums.BookOpStatusEnum;
-import com.kun.common.core.enums.BookRankTypeEnum;
 import com.kun.common.core.enums.CategoryStatusEnum;
 import com.kun.common.core.enums.ResultCode;
 import com.kun.common.core.exception.BusinessException;
@@ -21,15 +21,14 @@ import com.kun.common.redis.util.CacheUtil;
 import com.kun.service.book.domain.BookInfo;
 import com.kun.service.book.domain.Category;
 import com.kun.service.book.dto.user.req.BookInfoPageReqDTO;
-import com.kun.service.book.dto.user.req.BookRankPageReqDTO;
 import com.kun.service.book.dto.user.req.BookSearchPageReqDTO;
 import com.kun.service.book.dto.user.resp.BookInfoDetailRespDTO;
 import com.kun.service.book.dto.user.resp.BookInfoPageRespDTO;
 import com.kun.service.book.mapper.BookInfoMapper;
 import com.kun.service.book.mapper.CategoryMapper;
-import com.kun.service.book.mq.bo.RatingDelta;
+import com.kun.service.book.mq.RatingDelta;
 import com.kun.service.book.mq.event.BookClickEvent;
-import com.kun.service.book.mq.event.BookRatingUpdateEvent;
+import com.kun.service.book.mq.event.BookRatingEvent;
 import com.kun.service.book.service.user.BookInfoService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -43,7 +42,6 @@ import org.springframework.util.StringUtils;
 
 import java.util.*;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * @author Lenovo
@@ -104,7 +102,7 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo> i
                     .eq(Category::getStatus, CategoryStatusEnum.SHOW.getCode())
             ).stream().map(Category::getId).toList();
             // 只选了一级频道 (例如男频/女频)，使用子查询匹配该频道下的所有子分类
-            if (CollUtil.isNotEmpty(childrenCategoryIds)) {
+            if (CollUtil.isEmpty(childrenCategoryIds)) {
                 return PageResult.empty();
             }
             queryWrapper.in(BookInfo::getCategoryId, childrenCategoryIds);
@@ -152,27 +150,26 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo> i
         bookDetailQueryRespDTO.setUserInteract(userInteract);
 
         Long userId = UserContextHolder.getUserId();
-        if (userId == null) {
-            return bookDetailQueryRespDTO;
-        }
-        try {
-            ShelfDTO shelfDTO = shelfFeignClient.getShelfDTO(id, userId).checkAndGetData();
-            if (shelfDTO != null) {
-                userInteract.setIsInBookshelf(shelfDTO.getIsInBookshelf());
-                userInteract.setLastReadChapterId(shelfDTO.getLastReadChapterId());
-                userInteract.setLastReadChapterName(shelfDTO.getLastReadChapterName());
+        if (userId != null) {
+            try {
+                ShelfDTO shelfDTO = shelfFeignClient.getShelfDTO(id, userId).checkAndGetData();
+                if (shelfDTO != null) {
+                    userInteract.setIsInBookshelf(shelfDTO.getIsInBookshelf());
+                    userInteract.setLastReadChapterId(shelfDTO.getLastReadChapterId());
+                    userInteract.setLastReadChapterName(shelfDTO.getLastReadChapterName());
+                }
+            } catch (Exception e) {
+                log.error("调用书架远程服务失败, bookId={}, userId={}", id, userId, e);
             }
-        } catch (Exception e) {
-            log.error("调用书架远程服务失败, bookId={}, userId={}", id, userId, e);
         }
 
-        BookClickEvent event=new BookClickEvent(id, System.currentTimeMillis());
-        Message message = new Message("book-topic", "tag-click", JSONUtil.toJsonStr(event).getBytes());
+        BookClickEvent event = new BookClickEvent(id, System.currentTimeMillis());
+        Message message = new Message(RocketMQConstants.BOOK_TOPIC, RocketMQConstants.BOOK_CLICK_TAG, JSONUtil.toJsonStr(event).getBytes());
 
         try {
             defaultMQProducer.sendOneway(message);
         } catch (Exception e) {
-            log.error("Mq消息发送失败{}",e.getMessage());
+            log.error("Mq消息发送失败{}", e.getMessage());
         }
         return bookDetailQueryRespDTO;
     }
@@ -219,9 +216,9 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo> i
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void batchUpdateBookRating(List<BookRatingUpdateEvent> batchList) {
+    public void batchUpdateBookRating(List<BookRatingEvent> batchList) {
         Map<Long, RatingDelta> bookDeltaMap = new HashMap<>();
-        for (BookRatingUpdateEvent event : batchList) {
+        for (BookRatingEvent event : batchList) {
             bookDeltaMap.compute(event.getBookId(), (bookId, delta) -> {
                 if (delta == null) {
                     return new RatingDelta(event.getUpdateScore(), 1);

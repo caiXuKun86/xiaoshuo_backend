@@ -2,6 +2,7 @@ package com.kun.service.shelf.mq.consumer;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.json.JSONUtil;
+import com.kun.common.core.constant.RocketMQConstants;
 import com.kun.service.shelf.mq.message.ReadingProgressSyncEvent;
 import com.kun.service.shelf.service.user.BookshelfService;
 import com.kun.service.shelf.service.user.ReadHistoryService;
@@ -31,9 +32,9 @@ public class ProgressSyncBatchConsumer implements MessageListenerConcurrently, I
     private String namesrvAddr;
 
     // 当前消费者专属配置
-    private static final String CONSUMER_GROUP = "shelf-progress-sync-consumer-group";
-    private static final String TOPIC = "shelf-topic";
-    private static final String TAG = "tag-progress-sync";
+    private static final String CONSUMER_GROUP = RocketMQConstants.SHELF_PROGRESS_SYNC_CONSUMER_GROUP;
+    private static final String TOPIC = RocketMQConstants.SHELF_TOPIC;
+    private static final String TAG = RocketMQConstants.SHELF_PROGRESS_SYNC_TAG;
 
     private DefaultMQPushConsumer consumer;
     private final BookshelfService bookshelfService;
@@ -44,6 +45,7 @@ public class ProgressSyncBatchConsumer implements MessageListenerConcurrently, I
     public void afterPropertiesSet() throws Exception {
         consumer = new DefaultMQPushConsumer(CONSUMER_GROUP);
         consumer.setNamesrvAddr(namesrvAddr);
+        consumer.setVipChannelEnabled(false);
         consumer.subscribe(TOPIC, TAG);
 
         // 设置并发线程数

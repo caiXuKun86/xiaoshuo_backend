@@ -20,6 +20,7 @@ import com.kun.service.book.domain.Category;
 import com.kun.service.book.dto.writer.req.BookInfoUpdateReqDTO;
 import com.kun.service.book.dto.writer.req.BookPublishReqDTO;
 import com.kun.service.book.dto.writer.resp.BookInfoDetailRespDTO;
+import com.kun.service.book.dto.writer.resp.BookInfoListRespDTO;
 import com.kun.service.book.dto.writer.resp.BookPublishRespDTO;
 import com.kun.service.book.dto.writer.resp.BookStatsRespDTO;
 import com.kun.service.book.mapper.AuthorMapper;
@@ -50,7 +51,10 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo> i
     private final CategoryMapper categoryMapper;
     private final BookChapterMapper bookChapterMapper;
 
-
+    @Override
+    public List<BookInfoListRespDTO> queryMyBookInfoPage() {
+        return BeanUtil.copyToList(this.lambdaQuery().eq(BookInfo::getAuthorId, getCurrentAuthorId()).list(), BookInfoListRespDTO.class);
+    }
 
     @Override
     public BookInfoDetailRespDTO queryBookInfoDetail(Long bookId) {
@@ -75,11 +79,11 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo> i
         Integer channelId = bookPublishReqDTO.getChannelId();
         Integer categoryId = bookPublishReqDTO.getCategoryId();
         List<String> tags = bookPublishReqDTO.getTags();
-        Integer status = bookPublishReqDTO.getStatus() ;
+        Integer status = bookPublishReqDTO.getStatus();
         String coverUrl = bookPublishReqDTO.getCoverUrl();
 
         if (ObjUtil.hasEmpty(channelId, categoryId, status)) {
-            throw new BusinessException(ResultCode.PARAM_INVALID,"参数不能为空");
+            throw new BusinessException(ResultCode.PARAM_INVALID, "参数不能为空");
         }
         if (StrUtil.isBlank(bookName)) {
             throw new BusinessException(ResultCode.PARAM_INVALID, "书名不能为空");
@@ -101,7 +105,7 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo> i
         Category category = categoryMapper.selectById(categoryId);
 
         if (channel == null || category == null) {
-            throw new BusinessException(ResultCode.RESOURCE_NOT_FOUND,"分类不存在");
+            throw new BusinessException(ResultCode.RESOURCE_NOT_FOUND, "分类不存在");
         }
         if (channelId != null && category.getParentId() != null && !Long.valueOf(channelId).equals(category.getParentId())) {
             throw new BusinessException(ResultCode.PARAM_INVALID, "所选分类与频道不匹配");
@@ -157,7 +161,7 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo> i
         if (categoryId != null && !categoryId.equals(bookInfo.getCategoryId())) {
             category = categoryMapper.selectById(categoryId);
             if (category == null) {
-                throw new BusinessException(ResultCode.RESOURCE_NOT_FOUND,"分类不存在");
+                throw new BusinessException(ResultCode.RESOURCE_NOT_FOUND, "分类不存在");
             }
             if (channelId != null && category.getParentId() != null && !Long.valueOf(channelId).equals(category.getParentId())) {
                 throw new BusinessException(ResultCode.PARAM_INVALID, "所选分类与频道不匹配");
@@ -220,7 +224,7 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo> i
         }
         long totalWordCount = bookInfoList.stream().mapToLong(BookInfo::getWordCount).sum();
         long totalCollectCount = bookInfoList.stream().mapToInt(BookInfo::getCollectCount).sum();
-        long totalClickCount=bookInfoList.stream().mapToInt(BookInfo::getClickCount).sum();
+        long totalClickCount = bookInfoList.stream().mapToInt(BookInfo::getClickCount).sum();
 
         Long publishedChapters = bookChapterMapper.selectCount(
                 new LambdaQueryWrapper<BookChapter>()
@@ -244,6 +248,7 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo> i
                 .build();
 
     }
+
 
     /**
      * 解析标签字符串 (支持逗号分隔与 JSON 数组格式)
@@ -271,7 +276,7 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo> i
                 new LambdaQueryWrapper<Author>().eq(Author::getUserId, userId)
         );
         if (author == null || author.getStatus() == 0) {
-            throw new BusinessException(ResultCode.RESOURCE_NOT_FOUND,"作者不存在或已被封禁");
+            throw new BusinessException(ResultCode.RESOURCE_NOT_FOUND, "作者不存在或已被封禁");
         }
         return author;
     }

@@ -5,7 +5,6 @@ import com.kun.api.dto.shelf.ShelfDTO;
 import com.kun.common.database.page.PageResult;
 import com.kun.service.shelf.domain.Bookshelf;
 import com.kun.service.shelf.dto.user.req.BookShelfAddReqDTO;
-import com.kun.service.shelf.dto.user.req.BookShelfMergeReqDTO;
 import com.kun.service.shelf.dto.user.req.BookShelfPageReqDTO;
 import com.kun.service.shelf.dto.user.req.BookShelfSyncReqDTO;
 import com.kun.service.shelf.dto.user.resp.BookShelfAddRespDTO;
@@ -30,7 +29,6 @@ public interface BookshelfService extends IService<Bookshelf> {
 
     ReadingProgressQueryRespDTO getProgressByBookId(Long bookId);
 
-    void mergeShelf(BookShelfMergeReqDTO bookShelfMergeReqDTO);
 
     ShelfDTO getShelfByBookId(Long bookId,Long userId);
 }

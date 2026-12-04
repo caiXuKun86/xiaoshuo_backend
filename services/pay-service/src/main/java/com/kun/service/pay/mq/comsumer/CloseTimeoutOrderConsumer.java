@@ -1,6 +1,7 @@
 package com.kun.service.pay.mq.comsumer;
 
 import cn.hutool.core.collection.CollUtil;
+import com.kun.common.core.constant.RocketMQConstants;
 import com.kun.service.pay.service.PayOrderService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -25,9 +26,9 @@ public class CloseTimeoutOrderConsumer implements MessageListenerConcurrently, I
     private String namesrvAddr;
 
     // 当前超时关单消费者专属配置
-    private static final String CONSUMER_GROUP = "pay-order-close-consumer-group";
-    private static final String TOPIC = "pay_topic";
-    private static final String TAG = "tag_order_timeout";
+    private static final String CONSUMER_GROUP = RocketMQConstants.PAY_ORDER_CLOSE_CONSUMER_GROUP;
+    private static final String TOPIC = RocketMQConstants.PAY_TOPIC;
+    private static final String TAG = RocketMQConstants.PAY_ORDER_TIMEOUT_TAG;
 
     private DefaultMQPushConsumer consumer;
     private final PayOrderService payOrderService;
@@ -38,6 +39,7 @@ public class CloseTimeoutOrderConsumer implements MessageListenerConcurrently, I
     public void afterPropertiesSet() throws Exception {
         consumer = new DefaultMQPushConsumer(CONSUMER_GROUP);
         consumer.setNamesrvAddr(namesrvAddr);
+        consumer.setVipChannelEnabled(false);
         consumer.subscribe(TOPIC, TAG);
 
         // 设置并发线程数
